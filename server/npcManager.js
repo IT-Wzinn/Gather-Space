@@ -327,7 +327,7 @@ class NpcManager {
       });
     }
 
-    // 5. 15 Unnamed Roaming Dog NPCs cycling across all 10 breeds, trotting cheerfully around campus (outside Room #2)
+    // 5. 10 Unnamed Roaming Dog NPCs (1 per breed across all 10 breeds, spread around campus outside Room #2)
     const dogRoutes = [
       { speed: 7.4, pts: [{ x: 39, y: 28 }, { x: 70, y: 28 }, { x: 70, y: 54 }, { x: 39, y: 54 }] },
       { speed: 8.1, pts: [{ x: 70, y: 54 }, { x: 70, y: 28 }, { x: 39, y: 28 }, { x: 39, y: 54 }] },
@@ -338,12 +338,7 @@ class NpcManager {
       { speed: 7.6, pts: [{ x: 73, y: 6 }, { x: 106, y: 6 }, { x: 106, y: 23 }, { x: 73, y: 23 }] },
       { speed: 7.5, pts: [{ x: 14, y: 81 }, { x: 54, y: 81 }, { x: 96, y: 81 }, { x: 54, y: 81 }] },
       { speed: 8.0, pts: [{ x: 5, y: 12 }, { x: 5, y: 50 }, { x: 5, y: 82 }, { x: 5, y: 45 }] },
-      { speed: 7.3, pts: [{ x: 108, y: 14 }, { x: 108, y: 50 }, { x: 108, y: 80 }, { x: 108, y: 45 }] },
-      { speed: 7.9, pts: [{ x: 39, y: 55 }, { x: 70, y: 55 }, { x: 70, y: 79 }, { x: 39, y: 79 }] },
-      { speed: 6.8, pts: [{ x: 24, y: 28 }, { x: 54, y: 28 }, { x: 54, y: 6 }, { x: 54, y: 28 }] },
-      { speed: 8.2, pts: [{ x: 88, y: 23 }, { x: 88, y: 58 }, { x: 71, y: 58 }, { x: 71, y: 23 }] },
-      { speed: 7.1, pts: [{ x: 16, y: 55 }, { x: 38, y: 55 }, { x: 38, y: 82 }, { x: 16, y: 82 }] },
-      { speed: 7.7, pts: [{ x: 43, y: 61 }, { x: 65, y: 61 }, { x: 54, y: 74 }, { x: 43, y: 61 }] }
+      { speed: 7.3, pts: [{ x: 108, y: 14 }, { x: 108, y: 50 }, { x: 108, y: 80 }, { x: 108, y: 45 }] }
     ];
 
     dogRoutes.forEach((cfg, dogIdx) => {
@@ -371,7 +366,7 @@ class NpcManager {
       });
     });
 
-    // 6. 15 Unnamed Roaming Cat NPCs cycling across all 10 breeds, weaving briskly around campus (outside Room #2)
+    // 6. 10 Unnamed Roaming Cat NPCs (1 per breed across all 10 breeds, spread around campus outside Room #2)
     const catRoutes = [
       { speed: 6.7, pts: [{ x: 46, y: 63 }, { x: 63, y: 63 }, { x: 63, y: 76 }, { x: 46, y: 76 }] },
       { speed: 7.4, pts: [{ x: 69.5, y: 54 }, { x: 39, y: 54 }, { x: 39, y: 28 }, { x: 69.5, y: 28 }] },
@@ -382,12 +377,7 @@ class NpcManager {
       { speed: 6.5, pts: [{ x: 12, y: 83 }, { x: 52, y: 83 }, { x: 92, y: 83 }, { x: 52, y: 83 }] },
       { speed: 7.3, pts: [{ x: 6, y: 16 }, { x: 6, y: 46 }, { x: 6, y: 78 }, { x: 6, y: 46 }] },
       { speed: 7.5, pts: [{ x: 109, y: 16 }, { x: 109, y: 48 }, { x: 109, y: 78 }, { x: 109, y: 48 }] },
-      { speed: 7.0, pts: [{ x: 39.5, y: 54.5 }, { x: 69.5, y: 54.5 }, { x: 69.5, y: 80 }, { x: 39.5, y: 80 }] },
-      { speed: 7.9, pts: [{ x: 26, y: 28 }, { x: 54, y: 28 }, { x: 54, y: 8 }, { x: 54, y: 28 }] },
-      { speed: 6.8, pts: [{ x: 89, y: 23 }, { x: 89, y: 54 }, { x: 70, y: 54 }, { x: 70, y: 23 }] },
-      { speed: 7.1, pts: [{ x: 18, y: 55 }, { x: 38.5, y: 55 }, { x: 38.5, y: 80 }, { x: 18, y: 80 }] },
-      { speed: 7.7, pts: [{ x: 39.5, y: 28 }, { x: 69, y: 28 }, { x: 69, y: 54 }, { x: 39.5, y: 54 }] },
-      { speed: 6.6, pts: [{ x: 48, y: 65 }, { x: 60, y: 65 }, { x: 54, y: 72 }, { x: 48, y: 65 }] }
+      { speed: 7.1, pts: [{ x: 18, y: 55 }, { x: 38.5, y: 55 }, { x: 38.5, y: 80 }, { x: 18, y: 80 }] }
     ];
 
     catRoutes.forEach((cfg, catIdx) => {
