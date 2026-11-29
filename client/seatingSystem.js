@@ -707,6 +707,15 @@ class SeatingSystem {
     addFacingPairLR('corner_sw', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 8.5, 88.0, 2.3);
     addFacingPairLR('corner_se', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 111.5, 88.0, 2.3);
 
+    // === 15B. OUTDOOR WIDE GRASS LAWNS (Cặp ghế đôi + bàn gỗ rải rác trên các bãi cỏ rộng) ===
+    addFacingPairLR('lawn_nw_mid', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 31.5, 4.2, 2.3);
+    addFacingPairLR('lawn_ne_mid', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 113.5, 29.0, 2.3);
+    addFacingPairLR('lawn_se_east', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 113.5, 73.5, 2.3);
+    addFacingPairLR('lawn_sw_mid', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 32.5, 88.5, 2.3);
+    addFacingPairLR('lawn_sc_west', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 46.5, 84.5, 2.3);
+    addFacingPairLR('lawn_sc_east', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 62.5, 84.5, 2.3);
+    addFacingPairLR('lawn_se_mid', 'street', 'wood_bench', 'wood_bench', 'park_table_wood', 94.5, 88.5, 2.3);
+
     // === 16. OUTDOOR WALL-HUGGING PARK WOODEN DOUBLE BENCHES (Đặt rải rác trên thảm cỏ sát vách nhà, tránh nền đá) ===
     this.addSeatingItem({ id: 'park_wall_br_w', type: 'wood_bench', roomId: 'street', tx: 9.0, ty: 24.95, facing: 'down' });
     this.addSeatingItem({ id: 'park_wall_br_e', type: 'wood_bench', roomId: 'street', tx: 26.5, ty: 24.95, facing: 'down' });

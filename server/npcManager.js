@@ -205,6 +205,31 @@ class NpcManager {
       addNpc({ ...r, direction: 'left', isSitting: true, seatId: `${c.prefix}_R_${c.slot}`, currentRoom: null });
     }
 
+    // 1B. Scattered NPCs relaxing on the new wide-lawn double-bench + table sets
+    const scatteredLawnSeats = [
+      { prefix: 'lawn_nw_mid', cx: 31.5, cy: 4.2, side: 'L', slot: 'T', facing: 'right' },
+      { prefix: 'lawn_nw_mid', cx: 31.5, cy: 4.2, side: 'R', slot: 'T', facing: 'left' },
+      { prefix: 'lawn_ne_mid', cx: 113.5, cy: 29.0, side: 'L', slot: 'B', facing: 'right' },
+      { prefix: 'lawn_se_east', cx: 113.5, cy: 73.5, side: 'R', slot: 'T', facing: 'left' },
+      { prefix: 'lawn_sw_mid', cx: 32.5, cy: 88.5, side: 'L', slot: 'T', facing: 'right' },
+      { prefix: 'lawn_sw_mid', cx: 32.5, cy: 88.5, side: 'R', slot: 'B', facing: 'left' },
+      { prefix: 'lawn_sc_west', cx: 46.5, cy: 84.5, side: 'L', slot: 'B', facing: 'right' },
+      { prefix: 'lawn_sc_east', cx: 62.5, cy: 84.5, side: 'R', slot: 'T', facing: 'left' },
+      { prefix: 'lawn_se_mid', cx: 94.5, cy: 88.5, side: 'L', slot: 'T', facing: 'right' },
+      { prefix: 'lawn_se_mid', cx: 94.5, cy: 88.5, side: 'R', slot: 'T', facing: 'left' }
+    ];
+    for (const s of scatteredLawnSeats) {
+      const benchTx = s.side === 'L' ? s.cx - 2.3 : s.cx + 2.3;
+      const p = seatPos(benchTx, s.cy, s.facing, 'double', s.slot);
+      addNpc({
+        ...p,
+        direction: s.facing,
+        isSitting: true,
+        seatId: `${s.prefix}_${s.side}_${s.slot}`,
+        currentRoom: null
+      });
+    }
+
     // 2. 28 NPCs (14 pairs) sitting together INDOORS across rooms (NEVER Room #2 central_lounge)
     const indoorFacingPairs = [
       { idA: 'caf_se_group_L_T', xA: 60.0, yA: 21.6, dirA: 'right', kA: 'double', sA: 'T',
@@ -392,7 +417,8 @@ class NpcManager {
 
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.tick(io, worldState), 90);
-    console.log(`[NPC] Initialized 90 human NPCs + ${dogRoutes.length} dog NPCs + ${catRoutes.length} cat NPCs (0 inside Room #2 central_lounge).`);
+    const humanNpcCount = this.npcs.filter(n => !n.isPet).length;
+    console.log(`[NPC] Initialized ${humanNpcCount} human NPCs + ${dogRoutes.length} dog NPCs + ${catRoutes.length} cat NPCs (0 inside Room #2 central_lounge).`);
   }
 
   tick(io, worldState) {
