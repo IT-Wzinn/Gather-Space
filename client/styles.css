@@ -5262,6 +5262,14 @@ html, body {
   z-index: 3;
 }
 
+/* Mirror all local camera self-views horizontally like looking into a mirror */
+#localCallVideo,
+#chatMiniLocalVideo,
+#wbLocalVideo,
+#meetingLocalVideo {
+  transform: scaleX(-1);
+}
+
 .call-avatar-placeholder {
   position: absolute;
   inset: 0;
