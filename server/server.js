@@ -84,9 +84,17 @@ io.on('connection', (socket) => {
   });
 
   // 1. Quản lý sự kiện PLAYER_JOIN
-  socket.on('PLAYER_JOIN', (userData) => {
-    const player = worldState.addPlayer(socket.id, userData);
-    db.saveUser(userData); // Lưu thông tin người dùng vào Database
+  socket.on('PLAYER_JOIN', (userData = {}) => {
+    const authUser = typeof registerAuthRoutes.getSessionFromCookieHeader === 'function'
+      ? registerAuthRoutes.getSessionFromCookieHeader(socket.handshake.headers && socket.handshake.headers.cookie)
+      : null;
+    const mergedUserData = {
+      ...userData,
+      email: (authUser && authUser.email) || userData.email || '',
+      avatarUrl: (authUser && authUser.avatarUrl) || userData.avatarUrl || ''
+    };
+    const player = worldState.addPlayer(socket.id, mergedUserData);
+    db.saveUser(mergedUserData); // Lưu thông tin người dùng vào Database
     console.log(`[Network] Player joined: "${player.name}" (${socket.id}) at (${player.x}, ${player.y})`);
 
     // Gửi vị trí spawn riêng biệt (không đè lên người khác) về cho chính Client này
@@ -102,6 +110,22 @@ io.on('connection', (socket) => {
 
     // Phát tán thông báo người chơi mới cho toàn bộ các Client khác
     socket.broadcast.emit('PLAYER_JOINED', player);
+  });
+
+  socket.on('PLAYER_PROFILE_UPDATE', (profile = {}) => {
+    const player = worldState.getPlayer(socket.id);
+    if (!player) return;
+    if (typeof profile.email === 'string') {
+      player.email = profile.email.trim().toLowerCase().slice(0, 120);
+    }
+    if (typeof profile.avatarUrl === 'string') {
+      player.avatarUrl = profile.avatarUrl.trim().slice(0, 500);
+    }
+    socket.broadcast.emit('PLAYER_PROFILE_UPDATED', {
+      id: socket.id,
+      email: player.email,
+      avatarUrl: player.avatarUrl
+    });
   });
 
   // 2. Đăng ký xử lý di chuyển và Throttling

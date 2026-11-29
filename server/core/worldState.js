@@ -73,6 +73,8 @@ class WorldState {
     const player = {
       id: socketId,
       name: data.name || 'Lữ Quốc Vinh',
+      email: String(data.email || '').trim().toLowerCase(),
+      avatarUrl: String(data.avatarUrl || '').trim(),
       characterId: data.characterId || 'char_1',
       sprite: data.sprite || 'assets/characters/char_1_dev.png',
       x: spawnPos.x,

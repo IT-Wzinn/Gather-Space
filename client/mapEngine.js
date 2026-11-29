@@ -276,6 +276,8 @@ class MapEngine {
     this.remotePlayers.set(p.id, {
       id: p.id,
       name: hideName ? '' : (p.name || 'Người dùng'),
+      email: hideName ? '' : (p.email || ''),
+      avatarUrl: hideName ? '' : (p.avatarUrl || ''),
       characterId: p.characterId || 'char_1',
       sprite: p.sprite || 'assets/characters/char_1_dev.png',
       x: typeof p.x === 'number' ? p.x : 1728,

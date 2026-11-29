@@ -338,4 +338,13 @@ function registerAuthRoutes(app) {
   });
 }
 
+function getSessionFromCookieHeader(cookieHeader) {
+  const cookies = parseCookies({ headers: { cookie: cookieHeader || '' } });
+  const session = verifySignedPayload(cookies[SESSION_COOKIE]);
+  if (!session) return null;
+  const dbAccount = session.accountKey ? db.getAccountByKey(session.accountKey) : null;
+  return dbAccount ? toPublicUser(dbAccount) : toPublicUser(session);
+}
+
+registerAuthRoutes.getSessionFromCookieHeader = getSessionFromCookieHeader;
 module.exports = registerAuthRoutes;

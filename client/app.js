@@ -74,6 +74,23 @@ if (typeof io !== 'undefined') {
     updateOnlineRoster();
   });
 
+  socket.on('PLAYER_PROFILE_UPDATED', (data) => {
+    if (!data || !data.id) return;
+    if (window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
+      const rp = window.mapEngineInstance.remotePlayers.get(data.id);
+      if (rp) {
+        if (typeof data.email === 'string') rp.email = data.email;
+        if (typeof data.avatarUrl === 'string') rp.avatarUrl = data.avatarUrl;
+      }
+    }
+    const cached = (onlineRemotePlayers || []).find(p => p.id === data.id);
+    if (cached) {
+      if (typeof data.email === 'string') cached.email = data.email;
+      if (typeof data.avatarUrl === 'string') cached.avatarUrl = data.avatarUrl;
+    }
+    updateOnlineRoster();
+  });
+
   // A remote player moved
   socket.on('PLAYER_MOVED', (data) => {
     if (window.mapEngineInstance) {
@@ -2076,6 +2093,16 @@ function updateUserNames(name) {
   updateOnlineRoster();
 }
 
+function updateUserEmailAndRoster() {
+  if (socket && socket.connected && window.currentAuthUser) {
+    socket.emit('PLAYER_PROFILE_UPDATE', {
+      email: window.currentAuthUser.email || '',
+      avatarUrl: window.currentAuthUser.avatarUrl || ''
+    });
+  }
+  updateOnlineRoster();
+}
+
 // Sidebar Online Roster Management & People Search
 function setupPeopleSearch() {
   const searchInput = document.getElementById('peopleSearchInput');
@@ -2120,6 +2147,36 @@ function getColorForString(str) {
   return avatarColors[idx];
 }
 
+function normalizeSearchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
+function matchesPeopleQuery(name, email, query) {
+  const normQuery = normalizeSearchText(query);
+  if (!normQuery) return true;
+  const rawLower = String(query || '').trim().toLowerCase();
+  const nName = normalizeSearchText(name);
+  const nEmail = normalizeSearchText(email);
+  return (
+    String(name || '').toLowerCase().includes(rawLower) ||
+    String(email || '').toLowerCase().includes(rawLower) ||
+    nName.includes(normQuery) ||
+    nEmail.includes(normQuery)
+  );
+}
+
+function renderRosterAvatarCircle(letter, avatarUrl, styleStr) {
+  if (avatarUrl && /^https?:\/\//i.test(avatarUrl)) {
+    return `<div class="user-avatar-circle" style="${styleStr}; overflow:hidden; padding:0;"><img src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(letter)}" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" /></div>`;
+  }
+  return `<div class="user-avatar-circle" style="${styleStr}">${escapeHtml(letter)}</div>`;
+}
+
 function updateOnlineRoster() {
   if (typeof window.updateChatSidebarUsers === 'function') {
     window.updateChatSidebarUsers();
@@ -2129,8 +2186,10 @@ function updateOnlineRoster() {
   const searchInput = document.getElementById('peopleSearchInput');
   if (!container) return;
 
-  const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+  const query = (searchInput ? searchInput.value : '').trim();
   const localName = (userNameInput && userNameInput.value.trim()) || 'Bạn';
+  const localEmail = (window.currentAuthUser && window.currentAuthUser.email) || '';
+  const localAvatarUrl = (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '';
   const currentRoom = window.mapEngineInstance ? window.mapEngineInstance.currentRoom : null;
   const localRoomName = currentRoom ? currentRoom.name : 'Active';
 
@@ -2153,23 +2212,24 @@ function updateOnlineRoster() {
 
   let matchesCount = 0;
 
-  // 1. Render Local User if matches query
-  const localMatches = !query || localName.toLowerCase().includes(query);
-  if (localMatches) {
+  // 1. Render Local User if matches character name OR Gmail
+  if (matchesPeopleQuery(localName, localEmail, query)) {
     matchesCount++;
     const localFirstChar = localName.charAt(0).toUpperCase();
     const localItem = document.createElement('div');
     localItem.className = 'online-user-item local-user-item';
-    localItem.title = 'Vị trí của bạn (Bạn đang ở đây)';
+    localItem.title = localEmail ? `${localName} (${localEmail})` : 'Vị trí của bạn (Bạn đang ở đây)';
+    const emailTag = localEmail ? `<div class="user-meta-email" title="${escapeHtml(localEmail)}">${escapeHtml(localEmail)}</div>` : '';
     localItem.innerHTML = `
       <div class="user-avatar-badge has-signal-pulse">
-        <div class="user-avatar-circle" style="background: #a7f3d0; color: #065f46; border-color: #22c55e;">${escapeHtml(localFirstChar)}</div>
+        ${renderRosterAvatarCircle(localFirstChar, localAvatarUrl, 'background: #a7f3d0; color: #065f46; border-color: #22c55e;')}
         <span class="online-dot"></span>
         <span class="sidebar-avatar-wave"></span>
       </div>
       <div class="user-meta">
         <div class="user-meta-name">${escapeHtml(localName)}</div>
         <div class="user-meta-status">${escapeHtml(localRoomName)} <span style="color: #6366f1; font-weight: 600;">(Bạn)</span></div>
+        ${emailTag}
       </div>
     `;
     localItem.addEventListener('click', () => {
@@ -2182,23 +2242,24 @@ function updateOnlineRoster() {
     container.appendChild(localItem);
   }
 
-  // 2. Render Remote Users matching query
+  // 2. Render Remote Users matching character name OR Gmail
   remotes.forEach(p => {
     const pName = p.name || 'Đồng nghiệp';
-    const matches = !query || pName.toLowerCase().includes(query);
-    if (!matches) return;
+    const pEmail = p.email || '';
+    if (!matchesPeopleQuery(pName, pEmail, query)) return;
 
     matchesCount++;
     const firstChar = pName.charAt(0).toUpperCase();
     const c = getColorForString(p.id || pName);
     const roomText = p.currentRoom ? (p.currentRoom.name || p.currentRoom) : 'Active';
+    const emailTag = pEmail ? `<div class="user-meta-email" title="${escapeHtml(pEmail)}">${escapeHtml(pEmail)}</div>` : '';
 
     const item = document.createElement('div');
     item.className = 'online-user-item remote-user-item';
-    item.title = `Nhấn để tương tác với ${escapeHtml(pName)}`;
+    item.title = pEmail ? `${pName} (${pEmail})` : `Nhấn để tương tác với ${escapeHtml(pName)}`;
     item.innerHTML = `
       <div class="user-avatar-badge">
-        <div class="user-avatar-circle" style="background: ${c.bg}; color: ${c.text}; border-color: ${c.border};">${escapeHtml(firstChar)}</div>
+        ${renderRosterAvatarCircle(firstChar, p.avatarUrl, `background: ${c.bg}; color: ${c.text}; border-color: ${c.border};`)}
         <span class="online-dot"></span>
       </div>
       <div class="user-meta">
@@ -2207,6 +2268,7 @@ function updateOnlineRoster() {
           <span class="user-badge-new">New 🎉</span>
         </div>
         <div class="user-meta-status">${escapeHtml(roomText)}</div>
+        ${emailTag}
       </div>
       <div class="user-actions-group">
         <button class="user-action-btn btn-wave" title="Vẫy tay chào ${escapeHtml(pName)}">
@@ -2979,6 +3041,10 @@ function applyAuthUser(user) {
       providerBadge.classList.toggle('demo', !!user.isDemo);
     }
   }
+
+  if (typeof updateUserEmailAndRoster === 'function') {
+    updateUserEmailAndRoster();
+  }
 }
 
 function loadGoogleIdentityScript(clientId, onCredential) {
@@ -3616,6 +3682,8 @@ function handleJoin() {
 
     socket.emit('PLAYER_JOIN', {
       name: name,
+      email: (window.currentAuthUser && window.currentAuthUser.email) || '',
+      avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
       characterId: selectedCharacter ? selectedCharacter.id : 'char_1',
       sprite: selectedCharacter ? selectedCharacter.sprite : 'assets/characters/char_1_dev.png',
       x: spawnX,
@@ -3852,7 +3920,8 @@ function updateChatSidebarUsers() {
 
   const renderDmRow = (u, isSelf) => {
     const name = u.name || 'Đồng nghiệp';
-    if (query && !name.toLowerCase().includes(query)) return;
+    const email = u.email || '';
+    if (!matchesPeopleQuery(name, email, query)) return;
     const item = document.createElement('div');
     const isActive = !isSelf && activeChatThread.type === 'dm' && getDmPeerKey(activeChatThread.user || activeChatThread) === getDmPeerKey(u);
     item.className = `dm-user-item${isActive ? ' active' : ''}`;
@@ -3881,7 +3950,11 @@ function updateChatSidebarUsers() {
   if (activeChatThread.type === 'dm' && activeChatThread.user && !seenKeys.has(getDmPeerKey(activeChatThread.user))) {
     renderDmRow(activeChatThread.user, false);
   }
-  renderDmRow({ id: 'local', name: localName }, true);
+  renderDmRow({
+    id: 'local',
+    name: localName,
+    email: (window.currentAuthUser && window.currentAuthUser.email) || ''
+  }, true);
 }
 window.updateChatSidebarUsers = updateChatSidebarUsers;
 

@@ -1522,6 +1522,14 @@ html, body {
 
 .user-meta-name { font-size: 13.5px; font-weight: 600; color: #111827; }
 .user-meta-status { font-size: 11.5px; color: #6b7280; }
+.user-meta-email {
+  font-size: 11px;
+  color: #64748b;
+  max-width: 122px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .online-users-list {
   display: flex;
