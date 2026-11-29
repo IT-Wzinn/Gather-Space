@@ -1344,7 +1344,31 @@
         <div class="whiteboard-canvas-container" id="whiteboardCanvasContainer">
           <div id="wbPagesStack" class="wb-pages-stack"></div>
           <div id="wbRemoteCursorsLayer" class="wb-remote-cursors-layer"></div>
+          <div id="wbImageActionBar" class="wb-image-action-bar hidden" role="toolbar" aria-label="Tùy chọn kích thước ảnh">
+            <button type="button" class="wb-img-action-btn" id="wbImgShrinkBtn" title="Thu nhỏ ảnh (-20%)">－</button>
+            <span class="wb-img-scale-label" id="wbImgDimLabel">100%</span>
+            <button type="button" class="wb-img-action-btn" id="wbImgGrowBtn" title="Phóng lớn ảnh (+25%)">＋</button>
+            <button type="button" class="wb-img-action-btn" id="wbImgFitNativeBtn" title="Kích thước gốc nét chuẩn">1:1</button>
+            <button type="button" class="wb-img-action-btn wb-img-zoom-btn" id="wbImgLightboxBtn" title="Phóng to toàn màn hình (hoặc Double-click ảnh)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+              <span>Phóng to</span>
+            </button>
+          </div>
           <textarea id="wbInlineTextInput" class="wb-inline-text-input hidden" rows="1" placeholder="Nhập chữ..."></textarea>
+        </div>
+
+        <!-- Crisp Full-Screen Lightbox Viewer for Pasted Whiteboard Images -->
+        <div id="wbImageLightbox" class="wb-image-lightbox hidden" role="dialog" aria-modal="true" aria-label="Xem ảnh phóng to">
+          <div class="wb-lightbox-toolbar">
+            <button type="button" class="wb-lightbox-btn" id="wbLbZoomOut" title="Thu nhỏ">－</button>
+            <span id="wbLbZoomPct" class="wb-lightbox-pct">100%</span>
+            <button type="button" class="wb-lightbox-btn" id="wbLbZoomIn" title="Phóng to">＋</button>
+            <button type="button" class="wb-lightbox-btn" id="wbLbZoomFit" title="Vừa màn hình">Vừa khung</button>
+            <button type="button" class="wb-lightbox-btn wb-lightbox-close" id="wbLbCloseBtn" title="Đóng xem ảnh (Esc)">&times;</button>
+          </div>
+          <div class="wb-lightbox-stage" id="wbLightboxStage">
+            <img id="wbLightboxImg" class="wb-lightbox-img" alt="Ảnh bảng trắng phóng to" />
+          </div>
         </div>
 
         <!-- Floating Text & Shapes Popover (Pinned under top-right tool bar even while scrolling pages) -->

@@ -4565,6 +4565,156 @@ html, body {
   display: none !important;
 }
 
+/* Floating toolbar when a pasted whiteboard image is selected */
+.wb-image-action-bar {
+  position: absolute;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.wb-image-action-bar.hidden {
+  display: none !important;
+}
+
+.wb-img-action-btn {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.15s ease;
+}
+
+.wb-img-action-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.wb-img-zoom-btn {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.wb-img-zoom-btn:hover {
+  background: #1d4ed8;
+}
+
+.wb-img-scale-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+  min-width: 38px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp Lightbox Preview Overlay for Enlarged Whiteboard Images */
+.wb-image-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+}
+
+.wb-image-lightbox.hidden {
+  display: none !important;
+}
+
+.wb-lightbox-toolbar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.wb-lightbox-btn {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-lightbox-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.wb-lightbox-close {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.wb-lightbox-close:hover {
+  background: rgba(239, 68, 68, 0.48);
+  color: #ffffff;
+}
+
+.wb-lightbox-pct {
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 44px;
+  text-align: center;
+}
+
+.wb-lightbox-stage {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 58px 28px 28px;
+}
+
+.wb-lightbox-img {
+  max-width: 92%;
+  max-height: 86vh;
+  border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  image-rendering: high-quality;
+  transition: transform 0.12s ease;
+  transform-origin: center center;
+}
+
 /* Floating Text & Shapes Popover (Matches Scrble Ink Palette) */
 .wb-shapes-popover {
   position: absolute;

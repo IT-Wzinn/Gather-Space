@@ -43,6 +43,11 @@ class WhiteboardManager {
     this.isMovingSelection = false;
     this.selectionMoveLast = null;
     this.movedSelectionFlag = false;
+    this.isResizingImage = false;
+    this.resizeHandle = null;
+    this.resizeOrigin = null;
+    this.canvasDpr = 2;
+    this.lightboxZoom = 1;
     this.pendingTextPos = null; // { pageIndex, x, y }
     this.laserTrail = [];
     this.eraserCursor = null; // { pageIndex, x, y }
@@ -135,6 +140,8 @@ class WhiteboardManager {
   close() {
     this.commitInlineText();
     this.closeShapesPopover();
+    this.closeImageLightbox();
+    this.hideImageActionBar();
     if (this.socket && this.socket.connected && this.currentRoomId) {
       this.socket.emit('WHITEBOARD_CURSOR', { roomId: this.currentRoomId, visible: false });
       this.socket.emit('WHITEBOARD_LIVE_STROKE', { roomId: this.currentRoomId, active: false });
@@ -170,6 +177,8 @@ class WhiteboardManager {
     if (!this.pagesStack) return;
     this.pagesStack.innerHTML = '';
     this.sheetElements = [];
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5);
+    this.canvasDpr = dpr;
 
     this.pages.forEach((page, idx) => {
       const sheet = document.createElement('div');
@@ -183,13 +192,20 @@ class WhiteboardManager {
 
       const bgCanvas = document.createElement('canvas');
       bgCanvas.className = 'wb-bg-canvas';
-      bgCanvas.width = this.sheetWidth;
-      bgCanvas.height = this.sheetHeight;
+      bgCanvas.width = Math.round(this.sheetWidth * dpr);
+      bgCanvas.height = Math.round(this.sheetHeight * dpr);
 
       const drawCanvas = document.createElement('canvas');
       drawCanvas.className = 'wb-draw-canvas';
-      drawCanvas.width = this.sheetWidth;
-      drawCanvas.height = this.sheetHeight;
+      drawCanvas.width = Math.round(this.sheetWidth * dpr);
+      drawCanvas.height = Math.round(this.sheetHeight * dpr);
+
+      const bgCtx = bgCanvas.getContext('2d');
+      const ctx = drawCanvas.getContext('2d');
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
       sheet.appendChild(bgCanvas);
       sheet.appendChild(drawCanvas);
@@ -200,8 +216,8 @@ class WhiteboardManager {
         sheet,
         bgCanvas,
         drawCanvas,
-        bgCtx: bgCanvas.getContext('2d'),
-        ctx: drawCanvas.getContext('2d')
+        bgCtx,
+        ctx
       });
     });
   }
@@ -225,11 +241,12 @@ class WhiteboardManager {
     this.pages.forEach((page, idx) => {
       const entry = this.sheetElements[idx];
       if (!entry) return;
-      this.renderBackground(entry.bgCtx, entry.bgCanvas.width, entry.bgCanvas.height, page.bgStyle);
+      this.renderBackground(entry.bgCtx, this.sheetWidth, this.sheetHeight, page.bgStyle);
       this.renderPageForeground(idx);
     });
     this.renderPagesList();
     this.updateHeaderTitle();
+    this.updateImageActionBar();
   }
 
   renderForeground(pageIdx = this.gesturePageIndex) {
@@ -241,8 +258,8 @@ class WhiteboardManager {
     const entry = this.sheetElements[pageIdx];
     const page = this.pages[pageIdx];
     if (!entry || !page) return;
-    const { ctx, drawCanvas } = entry;
-    ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    const { ctx } = entry;
+    ctx.clearRect(0, 0, this.sheetWidth, this.sheetHeight);
 
     for (const item of page.items) {
       this.drawItem(ctx, item);
@@ -253,8 +270,24 @@ class WhiteboardManager {
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 3]);
         ctx.strokeRect(b.minX - 5, b.minY - 5, b.maxX - b.minX + 10, b.maxY - b.minY + 10);
+        ctx.setLineDash([]);
+
+        if (item.kind === 'image' && this.selectedIds.size === 1) {
+          this.getImageResizeHandles(item).forEach(h => {
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#0b57a4';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.rect(h.x - 4.5, h.y - 4.5, 9, 9);
+            ctx.fill();
+            ctx.stroke();
+          });
+        }
         ctx.restore();
       }
+    }
+    if (pageIdx === this.activePageIndex) {
+      this.updateImageActionBar();
     }
 
     if (this.isPointerDown && pageIdx === this.gesturePageIndex) {
@@ -573,7 +606,11 @@ class WhiteboardManager {
     const w = Math.max(12, item.width || 160);
     const h = Math.max(12, item.height || 120);
     if (img.complete && img.naturalWidth > 0) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, item.x, item.y, w, h);
+      ctx.restore();
     } else {
       ctx.save();
       ctx.strokeStyle = '#94a3b8';
@@ -746,6 +783,160 @@ class WhiteboardManager {
     return x >= b.minX - radius && x <= b.maxX + radius && y >= b.minY - radius && y <= b.maxY + radius;
   }
 
+  getImageResizeHandles(item) {
+    if (!item || item.kind !== 'image') return [];
+    const x1 = item.x;
+    const y1 = item.y;
+    const x2 = item.x + (item.width || 160);
+    const y2 = item.y + (item.height || 120);
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    return [
+      { id: 'nw', x: x1, y: y1, cursor: 'nwse-resize' },
+      { id: 'n', x: mx, y: y1, cursor: 'ns-resize' },
+      { id: 'ne', x: x2, y: y1, cursor: 'nesw-resize' },
+      { id: 'e', x: x2, y: my, cursor: 'ew-resize' },
+      { id: 'se', x: x2, y: y2, cursor: 'nwse-resize' },
+      { id: 's', x: mx, y: y2, cursor: 'ns-resize' },
+      { id: 'sw', x: x1, y: y2, cursor: 'nesw-resize' },
+      { id: 'w', x: x1, y: my, cursor: 'ew-resize' }
+    ];
+  }
+
+  hitImageResizeHandle(item, x, y, pad = 9) {
+    return this.getImageResizeHandles(item).find(h => Math.abs(x - h.x) <= pad && Math.abs(y - h.y) <= pad) || null;
+  }
+
+  getSelectedImage() {
+    if (this.selectedIds.size !== 1) return null;
+    const targetId = this.selectedIds.values().next().value;
+    const page = this.pages[this.activePageIndex];
+    if (!page) return null;
+    const item = page.items.find(it => it.id === targetId && it.kind === 'image');
+    return item ? { item, pageIndex: this.activePageIndex } : null;
+  }
+
+  hideImageActionBar() {
+    const bar = document.getElementById('wbImageActionBar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  updateImageActionBar() {
+    const bar = document.getElementById('wbImageActionBar');
+    if (!bar) return;
+    const sel = this.getSelectedImage();
+    const entry = sel ? this.sheetElements[sel.pageIndex] : null;
+    if (!sel || !entry || (this.modal && this.modal.classList.contains('hidden'))) {
+      bar.classList.add('hidden');
+      return;
+    }
+
+    const { item } = sel;
+    const sheetTop = entry.sheet.offsetTop || 0;
+    const topPos = item.y >= 46
+      ? sheetTop + item.y - 38
+      : sheetTop + item.y + item.height + 10;
+    const leftPos = Math.max(8, Math.min(this.sheetWidth - 260, item.x));
+
+    bar.style.top = `${Math.round(topPos)}px`;
+    bar.style.left = `${Math.round(leftPos)}px`;
+
+    const label = document.getElementById('wbImgDimLabel');
+    if (label) {
+      const img = this.imageCache.get(item.src);
+      const natW = (img && img.naturalWidth) || item.naturalWidth || item.width || 100;
+      const pct = Math.max(10, Math.round((item.width / natW) * 100));
+      label.textContent = `${pct}%`;
+    }
+    bar.classList.remove('hidden');
+  }
+
+  scaleSelectedImage(factor) {
+    const sel = this.getSelectedImage();
+    if (!sel) return;
+    const { item, pageIndex } = sel;
+    const maxW = Math.max(240, (this.sheetWidth || 960) - 24);
+    const maxH = Math.max(200, (this.sheetHeight || 580) - 24);
+    const aspect = (item.width || 160) / Math.max(1, item.height || 120);
+
+    let nextW = Math.round(item.width * factor);
+    let nextH = Math.round(nextW / aspect);
+    if (nextW > maxW) {
+      nextW = maxW;
+      nextH = Math.round(nextW / aspect);
+    }
+    if (nextH > maxH) {
+      nextH = maxH;
+      nextW = Math.round(nextH * aspect);
+    }
+    if (nextW < 40) {
+      nextW = 40;
+      nextH = Math.max(24, Math.round(nextW / aspect));
+    }
+
+    const cx = item.x + item.width / 2;
+    const cy = item.y + item.height / 2;
+    this.pushUndoSnapshot(pageIndex);
+    item.width = nextW;
+    item.height = nextH;
+    item.x = Math.round(Math.max(8, Math.min((this.sheetWidth || 960) - nextW - 8, cx - nextW / 2)));
+    item.y = Math.round(Math.max(8, Math.min((this.sheetHeight || 580) - nextH - 8, cy - nextH / 2)));
+    this.renderPageForeground(pageIndex);
+    this.renderPagesList();
+    this.emitSyncPage(pageIndex);
+  }
+
+  resetSelectedImageOriginalSize() {
+    const sel = this.getSelectedImage();
+    if (!sel) return;
+    const { item, pageIndex } = sel;
+    const img = this.imageCache.get(item.src);
+    const natW = (img && img.naturalWidth) || item.naturalWidth || item.width;
+    const natH = (img && img.naturalHeight) || item.naturalHeight || item.height;
+    const maxW = (this.sheetWidth || 960) - 24;
+    const maxH = (this.sheetHeight || 580) - 24;
+    const fitScale = Math.min(1, maxW / natW, maxH / natH);
+    const nextW = Math.max(40, Math.round(natW * fitScale));
+    const nextH = Math.max(24, Math.round(natH * fitScale));
+    const cx = item.x + item.width / 2;
+    const cy = item.y + item.height / 2;
+
+    this.pushUndoSnapshot(pageIndex);
+    item.width = nextW;
+    item.height = nextH;
+    item.x = Math.round(Math.max(8, Math.min((this.sheetWidth || 960) - nextW - 8, cx - nextW / 2)));
+    item.y = Math.round(Math.max(8, Math.min((this.sheetHeight || 580) - nextH - 8, cy - nextH / 2)));
+    this.renderPageForeground(pageIndex);
+    this.renderPagesList();
+    this.emitSyncPage(pageIndex);
+  }
+
+  openImageLightbox(src) {
+    const lb = document.getElementById('wbImageLightbox');
+    const lbImg = document.getElementById('wbLightboxImg');
+    if (!lb || !lbImg || !src) return;
+    lbImg.src = src;
+    this.lightboxZoom = 1;
+    this.updateLightboxScale();
+    lb.classList.remove('hidden');
+  }
+
+  closeImageLightbox() {
+    const lb = document.getElementById('wbImageLightbox');
+    if (lb) lb.classList.add('hidden');
+  }
+
+  updateLightboxScale() {
+    const lbImg = document.getElementById('wbLightboxImg');
+    const pctEl = document.getElementById('wbLbZoomPct');
+    if (lbImg) {
+      lbImg.style.transform = `scale(${this.lightboxZoom})`;
+    }
+    if (pctEl) {
+      pctEl.textContent = `${Math.round(this.lightboxZoom * 100)}%`;
+    }
+  }
+
   updateShapeMenuTriggerIcon(spec) {
     const shapeBtn = document.getElementById('wbToolShapeMenuBtn');
     if (!shapeBtn || !spec) return;
@@ -910,6 +1101,38 @@ class WhiteboardManager {
       });
     }
 
+    const shrinkBtn = document.getElementById('wbImgShrinkBtn');
+    const growBtn = document.getElementById('wbImgGrowBtn');
+    const nativeBtn = document.getElementById('wbImgFitNativeBtn');
+    const lbOpenBtn = document.getElementById('wbImgLightboxBtn');
+    if (shrinkBtn) shrinkBtn.addEventListener('click', (e) => { e.stopPropagation(); this.scaleSelectedImage(0.8); });
+    if (growBtn) growBtn.addEventListener('click', (e) => { e.stopPropagation(); this.scaleSelectedImage(1.25); });
+    if (nativeBtn) nativeBtn.addEventListener('click', (e) => { e.stopPropagation(); this.resetSelectedImageOriginalSize(); });
+    if (lbOpenBtn) lbOpenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sel = this.getSelectedImage();
+      if (sel) this.openImageLightbox(sel.item.src);
+    });
+
+    const lb = document.getElementById('wbImageLightbox');
+    const lbStage = document.getElementById('wbLightboxStage');
+    const lbZoomOut = document.getElementById('wbLbZoomOut');
+    const lbZoomIn = document.getElementById('wbLbZoomIn');
+    const lbZoomFit = document.getElementById('wbLbZoomFit');
+    const lbCloseBtn = document.getElementById('wbLbCloseBtn');
+    if (lbZoomOut) lbZoomOut.addEventListener('click', () => { this.lightboxZoom = Math.max(0.4, Math.round((this.lightboxZoom - 0.25) * 100) / 100); this.updateLightboxScale(); });
+    if (lbZoomIn) lbZoomIn.addEventListener('click', () => { this.lightboxZoom = Math.min(3.0, Math.round((this.lightboxZoom + 0.25) * 100) / 100); this.updateLightboxScale(); });
+    if (lbZoomFit) lbZoomFit.addEventListener('click', () => { this.lightboxZoom = 1; this.updateLightboxScale(); });
+    if (lbCloseBtn) lbCloseBtn.addEventListener('click', () => this.closeImageLightbox());
+    if (lbStage) lbStage.addEventListener('click', (e) => { if (e.target === lbStage) this.closeImageLightbox(); });
+    if (lb) lb.addEventListener('wheel', (e) => {
+      if (lb.classList.contains('hidden')) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      this.lightboxZoom = Math.max(0.4, Math.min(3.0, Math.round((this.lightboxZoom + delta) * 100) / 100));
+      this.updateLightboxScale();
+    }, { passive: false });
+
     window.addEventListener('paste', (e) => {
       if (!this.modal || this.modal.classList.contains('hidden')) return;
       const activeId = document.activeElement ? document.activeElement.id : '';
@@ -995,6 +1218,7 @@ class WhiteboardManager {
           this.activePageIndex = detected;
           this.updateSidebarSelectionOnly();
           this.updateHeaderTitle();
+          this.updateImageActionBar();
         }
       });
     }
@@ -1026,7 +1250,9 @@ class WhiteboardManager {
           this.emitSyncPage(this.activePageIndex);
         }
       } else if (e.key === 'Escape') {
-        if (pop && !pop.classList.contains('hidden')) this.closeShapesPopover();
+        const lb = document.getElementById('wbImageLightbox');
+        if (lb && !lb.classList.contains('hidden')) this.closeImageLightbox();
+        else if (pop && !pop.classList.contains('hidden')) this.closeShapesPopover();
         else this.close();
       }
     });
@@ -1079,6 +1305,25 @@ class WhiteboardManager {
         this.eraseAt(hitInfo.pageIndex, coords.x, coords.y);
       } else if (this.activeTool === 'select') {
         const page = this.pages[hitInfo.pageIndex];
+        const selImg = this.getSelectedImage();
+        const resizeHandle = (selImg && selImg.pageIndex === hitInfo.pageIndex)
+          ? this.hitImageResizeHandle(selImg.item, coords.x, coords.y)
+          : null;
+        if (resizeHandle) {
+          this.isResizingImage = true;
+          this.resizeHandle = resizeHandle;
+          this.resizeOrigin = {
+            item: selImg.item,
+            x: selImg.item.x,
+            y: selImg.item.y,
+            width: selImg.item.width || 160,
+            height: selImg.item.height || 120,
+            pointer: coords
+          };
+          this.movedSelectionFlag = false;
+          this.pushUndoSnapshot(hitInfo.pageIndex);
+          return;
+        }
         const hit = [...page.items].reverse().find(it => this.hitTestItem(it, coords.x, coords.y, 8));
         if (hit && this.selectedIds.has(hit.id)) {
           this.isMovingSelection = true;
@@ -1131,6 +1376,23 @@ class WhiteboardManager {
         if (this.activeTool === 'eraser' && this.eraserCursor) {
           this.renderPageForeground(this.eraserCursor.pageIndex);
         }
+        if (this.pagesStack) {
+          if (this.activeTool === 'select') {
+            const selImg = this.getSelectedImage();
+            const hoverH = (selImg && selImg.pageIndex === pageIdx)
+              ? this.hitImageResizeHandle(selImg.item, coords.x, coords.y)
+              : null;
+            if (hoverH) {
+              this.pagesStack.style.cursor = hoverH.cursor;
+            } else {
+              const page = this.pages[pageIdx];
+              const hit = page && [...page.items].reverse().find(it => this.hitTestItem(it, coords.x, coords.y, 8));
+              this.pagesStack.style.cursor = hit ? 'move' : 'default';
+            }
+          } else {
+            this.pagesStack.style.cursor = '';
+          }
+        }
         return;
       }
       e.preventDefault();
@@ -1146,6 +1408,51 @@ class WhiteboardManager {
         this.renderPageForeground(this.gesturePageIndex);
         this.emitLiveStroke(this.gesturePageIndex, true);
       } else if (this.activeTool === 'select') {
+        if (this.isResizingImage && this.resizeOrigin && this.resizeHandle) {
+          const orig = this.resizeOrigin;
+          const item = orig.item;
+          const hid = this.resizeHandle.id;
+          const dx = coords.x - orig.pointer.x;
+          const dy = coords.y - orig.pointer.y;
+          const aspect = orig.width / Math.max(1, orig.height);
+          const minDim = 36;
+          const maxW = Math.max(240, (this.sheetWidth || 960) - 16);
+          const maxH = Math.max(200, (this.sheetHeight || 580) - 16);
+
+          let nx = orig.x;
+          let ny = orig.y;
+          let nw = orig.width;
+          let nh = orig.height;
+
+          if (hid === 'se' || hid === 'ne' || hid === 'sw' || hid === 'nw') {
+            const signX = (hid === 'se' || hid === 'ne') ? 1 : -1;
+            const signY = (hid === 'se' || hid === 'sw') ? 1 : -1;
+            const scaleDelta = Math.abs(dx) >= Math.abs(dy) ? signX * dx : signY * dy * aspect;
+            nw = Math.max(minDim, Math.min(maxW, orig.width + scaleDelta));
+            nh = Math.max(Math.round(minDim / aspect), Math.min(maxH, Math.round(nw / aspect)));
+            nw = Math.round(nh * aspect);
+            if (hid === 'nw' || hid === 'sw') nx = orig.x + orig.width - nw;
+            if (hid === 'nw' || hid === 'ne') ny = orig.y + orig.height - nh;
+          } else if (hid === 'e') {
+            nw = Math.max(minDim, Math.min(maxW - orig.x, orig.width + dx));
+          } else if (hid === 'w') {
+            nw = Math.max(minDim, Math.min(orig.x + orig.width - 8, orig.width - dx));
+            nx = orig.x + orig.width - nw;
+          } else if (hid === 's') {
+            nh = Math.max(minDim, Math.min(maxH - orig.y, orig.height + dy));
+          } else if (hid === 'n') {
+            nh = Math.max(minDim, Math.min(orig.y + orig.height - 8, orig.height - dy));
+            ny = orig.y + orig.height - nh;
+          }
+
+          item.x = Math.round(Math.max(4, Math.min((this.sheetWidth || 960) - nw - 4, nx)));
+          item.y = Math.round(Math.max(4, Math.min((this.sheetHeight || 580) - nh - 4, ny)));
+          item.width = Math.round(nw);
+          item.height = Math.round(nh);
+          this.movedSelectionFlag = true;
+          this.renderPageForeground(this.gesturePageIndex);
+          return;
+        }
         if (this.isMovingSelection && this.selectionMoveLast) {
           const dx = coords.x - this.selectionMoveLast.x;
           const dy = coords.y - this.selectionMoveLast.y;
@@ -1215,7 +1522,18 @@ class WhiteboardManager {
         this.renderPagesList();
         this.emitSyncPage(pageIdx);
       } else if (this.activeTool === 'select') {
-        if (this.isMovingSelection) {
+        if (this.isResizingImage) {
+          this.isResizingImage = false;
+          this.resizeHandle = null;
+          this.resizeOrigin = null;
+          if (this.movedSelectionFlag) {
+            this.renderPagesList();
+            this.emitSyncPage(pageIdx);
+          } else {
+            this.getStack(this.undoStacks, pageIdx).pop();
+          }
+          this.renderPageForeground(pageIdx);
+        } else if (this.isMovingSelection) {
           if (this.movedSelectionFlag) {
             this.renderPagesList();
             this.emitSyncPage(pageIdx);
@@ -1254,6 +1572,19 @@ class WhiteboardManager {
     this.pagesStack.addEventListener('touchstart', startPointer, { passive: false });
     this.pagesStack.addEventListener('touchmove', movePointer, { passive: false });
     this.pagesStack.addEventListener('touchend', endPointer);
+    this.pagesStack.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('.wb-page-sheet')) return;
+      const hitInfo = this.resolveSheetFromEvent(e);
+      const page = this.pages[hitInfo.pageIndex];
+      if (!page) return;
+      const hitImg = [...page.items].reverse().find(it => it.kind === 'image' && this.hitTestItem(it, hitInfo.x, hitInfo.y, 4));
+      if (hitImg && hitImg.src) {
+        this.selectedIds = new Set([hitImg.id]);
+        this.selectTool('select');
+        this.renderPageForeground(hitInfo.pageIndex);
+        this.openImageLightbox(hitImg.src);
+      }
+    });
 
     const input = document.getElementById('wbInlineTextInput');
     if (input) {
@@ -1393,16 +1724,17 @@ class WhiteboardManager {
 
   exportCurrentPagePng() {
     if (this.sheetElements.length === 0) return;
-    const totalH = this.sheetElements.reduce((sum, e) => sum + e.bgCanvas.height, 0);
+    const dpr = this.canvasDpr || 2;
     const merged = document.createElement('canvas');
-    merged.width = this.sheetWidth;
-    merged.height = totalH;
+    merged.width = Math.round(this.sheetWidth * dpr);
+    merged.height = Math.round(this.sheetHeight * this.sheetElements.length * dpr);
     const mCtx = merged.getContext('2d');
+    mCtx.scale(dpr, dpr);
     let yOff = 0;
     this.sheetElements.forEach(e => {
-      mCtx.drawImage(e.bgCanvas, 0, yOff);
-      mCtx.drawImage(e.drawCanvas, 0, yOff);
-      yOff += e.bgCanvas.height;
+      mCtx.drawImage(e.bgCanvas, 0, yOff, this.sheetWidth, this.sheetHeight);
+      mCtx.drawImage(e.drawCanvas, 0, yOff, this.sheetWidth, this.sheetHeight);
+      yOff += this.sheetHeight;
     });
 
     const link = document.createElement('a');
@@ -1677,25 +2009,39 @@ class WhiteboardManager {
       const natW = img.naturalWidth || 240;
       const natH = img.naturalHeight || 180;
 
-      // Downscale oversized clipboard screenshots so Socket.IO sync stays fast and lightweight
-      const maxEncodeDim = 760;
-      const encodeScale = Math.min(1, maxEncodeDim / Math.max(natW, natH));
-      const ew = Math.max(1, Math.round(natW * encodeScale));
-      const eh = Math.max(1, Math.round(natH * encodeScale));
-      const off = document.createElement('canvas');
-      off.width = ew;
-      off.height = eh;
-      const octx = off.getContext('2d');
-      octx.drawImage(img, 0, 0, ew, eh);
-      const isPng = rawDataUrl.startsWith('data:image/png');
-      const encodedSrc = isPng && ew * eh <= 360000
-        ? off.toDataURL('image/png')
-        : off.toDataURL('image/jpeg', 0.84);
+      // Preserve crisp lossless detail up to 2048px for sharp text/screenshots when zoomed or resized
+      const maxEncodeDim = 2048;
+      let encodedSrc = rawDataUrl;
+      const needsDownscale = Math.max(natW, natH) > maxEncodeDim;
+      const tooLargeRaw = rawDataUrl.length > 3500000;
 
-      const maxDisplayW = Math.min(380, Math.round((this.sheetWidth || 960) * 0.52));
-      const maxDisplayH = Math.min(300, Math.round((this.sheetHeight || 580) * 0.56));
+      if (needsDownscale || tooLargeRaw) {
+        const encodeScale = Math.min(1, maxEncodeDim / Math.max(natW, natH));
+        const ew = Math.max(1, Math.round(natW * encodeScale));
+        const eh = Math.max(1, Math.round(natH * encodeScale));
+        const off = document.createElement('canvas');
+        off.width = ew;
+        off.height = eh;
+        const octx = off.getContext('2d');
+        octx.imageSmoothingEnabled = true;
+        octx.imageSmoothingQuality = 'high';
+        octx.drawImage(img, 0, 0, ew, eh);
+        const isPng = rawDataUrl.startsWith('data:image/png');
+        const pngCandidate = isPng ? off.toDataURL('image/png') : '';
+        if (pngCandidate && pngCandidate.length <= 3500000) {
+          encodedSrc = pngCandidate;
+        } else {
+          const webpCandidate = off.toDataURL('image/webp', 0.94);
+          encodedSrc = (webpCandidate && webpCandidate.startsWith('data:image/webp') && webpCandidate.length <= 3500000)
+            ? webpCandidate
+            : off.toDataURL('image/jpeg', 0.92);
+        }
+      }
+
+      const maxDisplayW = Math.min(560, Math.round((this.sheetWidth || 960) * 0.65));
+      const maxDisplayH = Math.min(420, Math.round((this.sheetHeight || 580) * 0.72));
       const dispScale = Math.min(1, maxDisplayW / natW, maxDisplayH / natH);
-      const dispW = Math.max(48, Math.round(natW * dispScale));
+      const dispW = Math.max(64, Math.round(natW * dispScale));
       const dispH = Math.max(48, Math.round(natH * dispScale));
 
       const pageIdx = (this.lastPointerPos && this.lastPointerPos.pageIndex >= 0 && this.lastPointerPos.pageIndex < this.pages.length)
@@ -1722,6 +2068,8 @@ class WhiteboardManager {
         id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         kind: 'image',
         src: encodedSrc,
+        naturalWidth: natW,
+        naturalHeight: natH,
         x,
         y,
         width: dispW,
