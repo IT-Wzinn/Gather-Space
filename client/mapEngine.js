@@ -43,6 +43,11 @@ class MapEngine {
     // Seating & Park Benches System (All Rooms & Outdoor Streets)
     this.seatingSystem = window.SeatingSystem ? new window.SeatingSystem() : null;
 
+    // Live Ambient Animations & Day/Sunset/Night Lighting
+    this.ambientEffects = window.AmbientEffectsSystem
+      ? new window.AmbientEffectsSystem(window.AMBIENT_PROPS)
+      : null;
+
     // Camera (Fixed to cover entire screen, zero black borders)
     this.camera = {
       x: 1920, // center of map (3840 / 2)
@@ -889,6 +894,36 @@ class MapEngine {
         e.stopPropagation();
         this.setZoom(this.camera.zoom * 0.83);
       });
+    }
+
+    const btnTimeOfDay = document.getElementById('btnTimeOfDay');
+    if (btnTimeOfDay && this.ambientEffects) {
+      const modeMeta = {
+        day: { icon: '☀️', label: 'Ban ngày' },
+        sunset: { icon: '🌇', label: 'Hoàng hôn' },
+        night: { icon: '🌙', label: 'Ban đêm' }
+      };
+      const applyModeUi = (mode) => {
+        const meta = modeMeta[mode] || modeMeta.day;
+        btnTimeOfDay.textContent = meta.icon;
+        btnTimeOfDay.dataset.mode = mode;
+        btnTimeOfDay.title = `Ánh sáng: ${meta.label} (Nhấn để đổi)`;
+        btnTimeOfDay.classList.toggle('tool-dark', mode === 'night');
+      };
+      btnTimeOfDay.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextMode = this.ambientEffects.cycleTimeOfDay();
+        applyModeUi(nextMode);
+        if (typeof window.showRoomBannerToast === 'function') {
+          const meta = modeMeta[nextMode];
+          window.showRoomBannerToast(`${meta.icon} Chế độ ánh sáng: ${meta.label}`);
+        }
+      });
+      window.setTimeOfDayMode = (mode) => {
+        const m = this.ambientEffects.setTimeOfDay(mode);
+        applyModeUi(m);
+        return m;
+      };
     }
 
     // Minimap Click Navigation (Click to navigate avatar)
@@ -2356,6 +2391,11 @@ class MapEngine {
     // Update Movement Dust Particles
     this.updateDustParticles(dt);
 
+    // Update Ambient Campus Animations (water, petals, koi, steam, screens, fireflies)
+    if (this.ambientEffects) {
+      this.ambientEffects.update((dt || 16.67) / 1000);
+    }
+
     // Update Automatic Sliding Doors (Proximity sensor & sliding animation)
     this.updateDoors(dt);
 
@@ -3428,6 +3468,21 @@ class MapEngine {
       ctx.fillRect(0, 0, this.mapWidth, this.mapHeight);
     }
 
+    // Compute world viewport bounds once for culled ambient layers
+    const halfViewW = (w / 2) / (this.camera.zoom || 1);
+    const halfViewH = (h / 2) / (this.camera.zoom || 1);
+    const worldView = {
+      left: this.camera.x - halfViewW,
+      right: this.camera.x + halfViewW,
+      top: this.camera.y - halfViewH,
+      bottom: this.camera.y + halfViewH
+    };
+
+    // 1.2 Animated Water Surfaces, Fountains, Koi, Aquarium, Hearth & Live Screens
+    if (this.ambientEffects) {
+      this.ambientEffects.renderGroundLayer(ctx, worldView);
+    }
+
     // 1.4 Draw Mouse Hover Tile (Crisp, sleek white tile outline under cursor)
     if (this.hoverTile && !this.isDragging) {
       const hx = this.hoverTile.x;
@@ -3639,7 +3694,17 @@ class MapEngine {
     // 5.5 Draw Overhead Chat Bubbles & Emoji Reactions above Characters
     this.renderOverheadOverlays(ctx);
 
+    // 5.8 Atmospheric Petals, Leaves, Butterflies, Steam, Bird Flock & Fireflies
+    if (this.ambientEffects) {
+      this.ambientEffects.renderForegroundLayer(ctx, worldView);
+    }
+
     ctx.restore();
+
+    // 5.9 Screen-space Sunset / Night Dynamic Warm Pool Lighting
+    if (this.ambientEffects) {
+      this.ambientEffects.renderTimeOfDayLighting(ctx, this.camera, this.canvas);
+    }
 
     // 4. Render Live Minimap
     this.renderMinimap();
