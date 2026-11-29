@@ -1458,6 +1458,10 @@ class MapEngine {
       }
     });
 
+    if (Array.isArray(window.FENCE_COLLIDERS)) {
+      window.FENCE_COLLIDERS.forEach(fc => boxes.push(fc));
+    }
+
     this.collisionBoxes = boxes;
   }
 

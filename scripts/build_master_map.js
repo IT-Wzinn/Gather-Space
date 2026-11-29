@@ -404,78 +404,50 @@ const ROOMS = [
           const cobblePat = ctx.createPattern(cobbleImg, 'repeat');
           ctx.save();
 
-          // Define all Grand Avenues and Walkways (Spacious, Elegant, Connecting all Rooms & Gates)
-                    // Define all Grand Avenues and Walkways: 8 BLOCKS WIDE TOTAL!
-          // 4 blocks in the center paved in cobblestone, flanked by 2 blocks of original green grass on both sides!
+          // Expanded 2.75-tile green grass margin around all rooms by keeping center stone boulevards at 2.5 tiles wide!
           const walkways = [
-            // 1. North Grand Avenue (Corridor between y=24 and y=32: exactly 8 blocks wide!)
-            // Center stone road: 4 blocks from y=26 to y=30. Leaves 2 blocks grass (y: 24..26) & 2 blocks grass (y: 30..32)!
-            // Extends fully from left map border (x=1.5) to East Grand Boulevard (x=72.0)!
-            { x: 1.5 * TILE, y: 26.0 * TILE, w: 70.5 * TILE, h: 4.0 * TILE },
+            // 1. North Grand Avenue (Corridor y=24..32 -> stone y=26.75..29.25, 2.75 tiles grass on both sides!)
+            { x: 1.5 * TILE, y: 26.75 * TILE, w: 70.0 * TILE, h: 2.5 * TILE },
 
-            // 2. South Grand Avenue (Corridor between y=50 and y=58: exactly 8 blocks wide!)
-            // Center stone road: 4 blocks from y=52 to y=56. Leaves 2 blocks grass (y: 50..52) & 2 blocks grass (y: 56..58)!
-            // Extends fully from left map border (x=1.5) to East Grand Boulevard (x=72.0)!
-            { x: 1.5 * TILE, y: 52.0 * TILE, w: 70.5 * TILE, h: 4.0 * TILE },
+            // 2. South Grand Avenue (Corridor y=50..58 -> stone y=52.75..55.25, 2.75 tiles grass on both sides!)
+            { x: 1.5 * TILE, y: 52.75 * TILE, w: 70.0 * TILE, h: 2.5 * TILE },
 
-            // 3. West Grand Boulevard (Corridor between x=35 and x=43: exactly 8 blocks wide!)
-            // Center stone road: 4 blocks from x=37 to x=41. Leaves 2 blocks grass (x: 35..37) & 2 blocks grass (x: 41..43)!
-            // Extends fully down to touch the bottom map border!
-            { x: 37.0 * TILE, y: 26.0 * TILE, w: 4.0 * TILE, h: (bh + by + 0.5 * TILE - 26.0 * TILE) },
+            // 3. West Grand Boulevard (Corridor x=35..43 -> stone x=37.75..40.25, 2.75 tiles grass on both sides!)
+            { x: 37.75 * TILE, y: 26.75 * TILE, w: 2.5 * TILE, h: (bh + by + 0.5 * TILE - 26.75 * TILE) },
 
-            // 4. East Grand Boulevard (Corridor between x=66 and x=74: exactly 8 blocks wide!)
-            // Center stone road: 4 blocks from x=68 to x=72. Leaves 2 blocks grass (x: 66..68) & 2 blocks grass (x: 72..74)!
-            // Extends fully down to touch the bottom map border!
-            { x: 68.0 * TILE, y: 20.0 * TILE, w: 4.0 * TILE, h: (bh + by + 0.5 * TILE - 20.0 * TILE) },
+            // 4. East Grand Boulevard (Corridor x=66..74 -> stone x=68.75..71.25, 2.75 tiles grass on both sides!)
+            { x: 68.75 * TILE, y: 20.5 * TILE, w: 2.5 * TILE, h: (bh + by + 0.5 * TILE - 20.5 * TILE) },
 
-            // 5. Grand Main Entrance Boulevard (Avenue between x=50 and x=58: exactly 8 blocks wide!)
-            // Center stone road: 4 blocks from x=52 to x=56, running straight from South Campus Gate into Reception door!
-            // Leaves 2 blocks grass on west (x: 50..52) & 2 blocks grass on east (x: 56..58)!
-            { x: 52.0 * TILE, y: 58.0 * TILE, w: 4.0 * TILE, h: (bh + by + 2.0 * TILE - 58.0 * TILE) },
+            // 5. Grand Main Entrance Boulevard (Corridor x=50..58 -> stone x=52.75..55.25)
+            { x: 52.75 * TILE, y: 58.0 * TILE, w: 2.5 * TILE, h: (bh + by + 2.0 * TILE - 58.0 * TILE) },
 
             // 6. North Central Promenade & Walkway to North Grand Orb Fountain
-            { x: 52.0 * TILE, y: 1.0 * TILE, w: 4.0 * TILE, h: 25.0 * TILE },
+            { x: 52.75 * TILE, y: 1.0 * TILE, w: 2.5 * TILE, h: 25.75 * TILE },
             // North Fountain Grand Plaza
             { x: 47.0 * TILE, y: 1.0 * TILE, w: 14.0 * TILE, h: 6.0 * TILE },
 
             // 7. Executive Suites Crossroads Promenade (Connecting Suites 7A, 7B, 7C, 7D)
-            // Horizontal branch: connects from East Grand Boulevard (x=68.0) all the way to right map boundary (bx + bw + 0.5)!
-            { x: 68.0 * TILE, y: 21.0 * TILE, w: (bw + bx + 0.5 * TILE - 68.0 * TILE), h: 4.0 * TILE },
-            // Vertical branch: extends from top map boundary (y=1.5) down through crossroads to Library (Room 8) entrance at y=46.0!
-            { x: 87.0 * TILE, y: 1.5 * TILE, w: 4.0 * TILE, h: (46.0 - 1.5) * TILE },
+            { x: 68.75 * TILE, y: 21.75 * TILE, w: (bw + bx + 0.5 * TILE - 68.75 * TILE), h: 2.5 * TILE },
+            { x: 87.75 * TILE, y: 1.5 * TILE, w: 2.5 * TILE, h: (46.0 - 1.5) * TILE },
 
-            // 8. Door Connecting Spurs (Connecting room doorways cleanly to the 4-tile center stone road across the 2-tile grass margin)
-            // Room 5 door (x: 19, y: 24, w: 4): from y=24 to y=26
-            { x: 19.0 * TILE, y: 24.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 10 door (x: 46, y: 24, w: 3): from y=24 to y=26
-            { x: 46.0 * TILE, y: 24.0 * TILE, w: 3.0 * TILE, h: 2.0 * TILE },
-            // Room 11 door (x: 58, y: 24, w: 3): from y=24 to y=26
-            { x: 58.0 * TILE, y: 24.0 * TILE, w: 3.0 * TILE, h: 2.0 * TILE },
-            // Room 6 door (x: 11, y: 32, w: 3): from y=30 to y=32
-            { x: 11.0 * TILE, y: 30.0 * TILE, w: 3.0 * TILE, h: 2.0 * TILE },
-            // Room 2 north door (x: 52, y: 32, w: 4): from y=30 to y=32
-            { x: 52.0 * TILE, y: 30.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 2 south door (x: 52, y: 50, w: 4): from y=50 to y=52
-            { x: 52.0 * TILE, y: 50.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 1 north door (x: 52, y: 58, w: 4): from y=56 to y=58
-            { x: 52.0 * TILE, y: 56.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 4 north door (x: 27, y: 58, w: 4): from y=56 to y=58
-            { x: 27.0 * TILE, y: 56.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 3 south door (x: 26, y: 50, w: 4): from y=50 to y=52
-            { x: 26.0 * TILE, y: 50.0 * TILE, w: 4.0 * TILE, h: 2.0 * TILE },
-            // Room 2 west door (x: 43, y: 38, w: 3): from x=41 to x=43
-            { x: 41.0 * TILE, y: 38.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE },
-            // Room 3 east door (x: 35, y: 38, w: 3): from x=35 to x=37
-            { x: 35.0 * TILE, y: 38.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE },
-            // Room 2 east door (x: 66, y: 38, w: 3): from x=66 to x=68
-            { x: 66.0 * TILE, y: 38.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE },
-            // Room 4 east door (x: 35, y: 65, w: 3): from x=35 to x=37
-            { x: 35.0 * TILE, y: 65.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE },
-            // Room 8 west door (x: 74, y: 50, w: 3): from x=72 to x=74
-            { x: 72.0 * TILE, y: 50.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE },
-            // Room 9 west door (x: 74, y: 67, w: 3): from x=72 to x=74
-            { x: 72.0 * TILE, y: 67.0 * TILE, w: 2.0 * TILE, h: 3.0 * TILE }
+            // 8. Door Connecting Spurs (Spanning the full 2.75-tile grass margin cleanly to the stone road)
+            { x: 19.0 * TILE, y: 24.0 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 46.0 * TILE, y: 24.0 * TILE, w: 3.0 * TILE, h: 2.75 * TILE },
+            { x: 58.0 * TILE, y: 24.0 * TILE, w: 3.0 * TILE, h: 2.75 * TILE },
+            { x: 11.0 * TILE, y: 29.25 * TILE, w: 3.0 * TILE, h: 2.75 * TILE },
+            { x: 52.0 * TILE, y: 29.25 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 52.0 * TILE, y: 50.0 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 52.0 * TILE, y: 55.25 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 27.0 * TILE, y: 55.25 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 26.0 * TILE, y: 50.0 * TILE, w: 4.0 * TILE, h: 2.75 * TILE },
+            { x: 40.25 * TILE, y: 38.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE },
+            { x: 35.0 * TILE, y: 38.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE },
+            { x: 66.0 * TILE, y: 38.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE },
+            { x: 35.0 * TILE, y: 65.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE },
+            { x: 71.25 * TILE, y: 50.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE },
+            { x: 71.25 * TILE, y: 67.0 * TILE, w: 2.75 * TILE, h: 3.0 * TILE }
           ];
+          window.__GARDEN_WALKWAYS = walkways;
 
           // 1. Soft depth drop shadow beneath all paved roads onto grass
           ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
@@ -2404,6 +2376,7 @@ const ROOMS = [
             // Draw tree sprite
             drawSprite(t.name, t.x, t.y, t.w, t.h);
           });
+          window.__OUTDOOR_TREES = outdoorTrees;
         }
 
         // 17. OUTDOOR WALKWAY DECORATIONS PASS (Spacious, Elegant, Natural Architectural Placement)
@@ -2669,6 +2642,191 @@ const ROOMS = [
             // 2. Draw sprite
             drawSprite(p.name, p.x, p.y, p.w, p.h);
           });
+          window.__OUTDOOR_PROPS = outdoorWalkwayProps;
+        }
+
+        // 17.5 GARDEN FENCES AROUND ROOMS (Placed on widened grass border, zero overlap with trees/flowers/lamps/doors/benches)
+        {
+          const fenceObstacles = [];
+          const pushRect = (minX, minY, maxX, maxY, pad = 0) => {
+            fenceObstacles.push({ minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad });
+          };
+          const rectHitsAny = (ax1, ay1, ax2, ay2) => {
+            for (let i = 0; i < fenceObstacles.length; i++) {
+              const b = fenceObstacles[i];
+              if (ax2 > b.minX && ax1 < b.maxX && ay2 > b.minY && ay1 < b.maxY) return true;
+            }
+            return false;
+          };
+
+          // 1) All cobblestone roads & connecting door spurs
+          (window.__GARDEN_WALKWAYS || []).forEach(w => pushRect(w.x, w.y, w.x + w.w, w.y + w.h, 1));
+          // 2) All rooms (with buffer so fences never clip neighboring walls)
+          rooms.forEach(r => {
+            const rx = r.x * TILE, ry = r.y * TILE, rw = r.w * TILE, rh = r.h * TILE;
+            pushRect(rx, ry, rx + rw, ry + rh, 14);
+            const doorList = r.doors || (r.door ? [r.door] : []);
+            doorList.forEach(d => {
+              const dw = (d.w || 3) * TILE;
+              const dh = (d.h || d.w || 3) * TILE;
+              if (d.y === r.y || d.y === r.y + r.h) {
+                pushRect(d.x * TILE - 18, d.y * TILE - 84, d.x * TILE + dw + 18, d.y * TILE + 84, 0);
+              } else {
+                pushRect(d.x * TILE - 84, d.y * TILE - 18, d.x * TILE + 84, d.y * TILE + dh + 18, 0);
+              }
+            });
+            if (r.id === 'reception') {
+              pushRect(52 * TILE - 18, (r.y + r.h) * TILE - 84, 56 * TILE + 18, (r.y + r.h) * TILE + 84, 0);
+            }
+          });
+          // 3) All trees (keep entire visual canopy & roots untouched)
+          (window.__OUTDOOR_TREES || []).forEach(t => {
+            pushRect(t.x, t.y, t.x + (t.w / 16) * TILE, t.y + (t.h / 16) * TILE, 5);
+          });
+          // 4) All flowerbeds, grass tufts, lampposts, fountains, pools, pillars
+          (window.__OUTDOOR_PROPS || []).forEach(p => {
+            pushRect(p.x, p.y, p.x + (p.w / 16) * TILE, p.y + (p.h / 16) * TILE, 6);
+          });
+          // 5) Wall-hugging benches & grass lawn benches so players can always walk straight up and sit
+          [
+            { tx: 9.0, ty: 24.95 }, { tx: 26.5, ty: 24.95 }, { tx: 27.5, ty: 31.05 },
+            { tx: 16.8, ty: 57.05 }, { tx: 32.8, ty: 57.05 }, { tx: 49.8, ty: 31.05 },
+            { tx: 57.9, ty: 31.05 }, { tx: 45.8, ty: 50.95 }, { tx: 42.05, ty: 45.2 },
+            { tx: 42.05, ty: 65.5 }, { tx: 73.05, ty: 55.6 }, { tx: 98.0, ty: 60.0 }
+          ].forEach(b => pushRect(b.tx * TILE - 46, b.ty * TILE - 38, b.tx * TILE + 46, b.ty * TILE + 38, 6));
+
+          const drawHFenceSeg = (x1, x2, y) => {
+            const w = x2 - x1;
+            const s = TILE / 16;
+            // Ground grass shadow
+            ctx.fillStyle = 'rgba(10, 22, 8, 0.28)';
+            ctx.fillRect(x1, y + 4 * s, w, 4 * s);
+            // Horizontal upper & lower cedar cross-rails
+            ctx.fillStyle = '#3b2112';
+            ctx.fillRect(x1, y - 4 * s, w, 9 * s);
+            ctx.fillStyle = '#a8602c';
+            ctx.fillRect(x1, y - 3 * s, w, 2.5 * s);
+            ctx.fillRect(x1, y + 1 * s, w, 2.5 * s);
+            // Upright pickets & posts every 24px
+            for (let px = x1; px <= x2 - 2 * s; px += 16 * s) {
+              const postW = 5 * s;
+              ctx.fillStyle = '#3b2112';
+              ctx.fillRect(px - 1 * s, y - 9 * s, postW + 2 * s, 15 * s);
+              ctx.fillStyle = '#cc7e3e';
+              ctx.fillRect(px, y - 8 * s, postW, 13 * s);
+              ctx.fillStyle = '#f3c28d';
+              ctx.fillRect(px, y - 8 * s, postW, 2.5 * s);
+            }
+          };
+
+          const drawVFenceSeg = (x, y1, y2) => {
+            const h = y2 - y1;
+            const s = TILE / 16;
+            ctx.fillStyle = 'rgba(10, 22, 8, 0.26)';
+            ctx.fillRect(x + 2 * s, y1, 4 * s, h);
+            ctx.fillStyle = '#3b2112';
+            ctx.fillRect(x - 2.5 * s, y1, 5 * s, h);
+            ctx.fillStyle = '#a8602c';
+            ctx.fillRect(x - 1.5 * s, y1, 3 * s, h);
+            for (let py = y1; py <= y2 - 2 * s; py += 20 * s) {
+              ctx.fillStyle = '#3b2112';
+              ctx.fillRect(x - 3.5 * s, py - 4 * s, 7 * s, 10 * s);
+              ctx.fillStyle = '#cc7e3e';
+              ctx.fillRect(x - 2.5 * s, py - 3 * s, 5 * s, 8 * s);
+              ctx.fillStyle = '#f3c28d';
+              ctx.fillRect(x - 2.5 * s, py - 3 * s, 5 * s, 2 * s);
+            }
+          };
+
+          const fenceColliders = [];
+          const primaryDist = Math.round(1.92 * TILE); // sits inside the 2.75-tile grass margin cleanly clear of curb & walls
+          const fallbackDist = Math.round(1.25 * TILE); // used on narrower inter-room / 1.75-tile grass borders
+          const segStep = 24;
+
+          const collectHFenceRuns = (xStart, xEnd, fy) => {
+            const runs = [];
+            let runStart = null;
+            for (let x = xStart; x < xEnd; x += segStep) {
+              const segEnd = Math.min(x + segStep, xEnd);
+              const blocked = rectHitsAny(x + 1, fy - 6, segEnd - 1, fy + 6);
+              if (!blocked) {
+                if (runStart === null) runStart = x;
+              } else if (runStart !== null) {
+                if (x - runStart >= 24) runs.push([runStart, x]);
+                runStart = null;
+              }
+            }
+            if (runStart !== null && xEnd - runStart >= 24) runs.push([runStart, xEnd]);
+            return runs;
+          };
+
+          const collectVFenceRuns = (fx, yStart, yEnd) => {
+            const runs = [];
+            let runStart = null;
+            for (let y = yStart; y < yEnd; y += segStep) {
+              const segEnd = Math.min(y + segStep, yEnd);
+              const blocked = rectHitsAny(fx - 5, y + 1, fx + 5, segEnd - 1);
+              if (!blocked) {
+                if (runStart === null) runStart = y;
+              } else if (runStart !== null) {
+                if (y - runStart >= 24) runs.push([runStart, y]);
+                runStart = null;
+              }
+            }
+            if (runStart !== null && yEnd - runStart >= 24) runs.push([runStart, yEnd]);
+            return runs;
+          };
+
+          rooms.forEach(r => {
+            const rx = r.x * TILE, ry = r.y * TILE, rw = r.w * TILE, rh = r.h * TILE;
+            // Horizontal sides (North & South outside walls)
+            [-1, 1].forEach(dir => {
+              const edgeBase = dir < 0 ? ry : ry + rh;
+              let chosenRuns = null;
+              let chosenFy = 0;
+              for (const d of [primaryDist, fallbackDist]) {
+                const fy = edgeBase + dir * d;
+                if (fy < 2.2 * TILE || fy > H - 2.2 * TILE) continue;
+                const runs = collectHFenceRuns(rx - d, rx + rw + d, fy);
+                if (runs.length > 0) {
+                  chosenRuns = runs;
+                  chosenFy = fy;
+                  break;
+                }
+              }
+              if (chosenRuns) {
+                chosenRuns.forEach(([x1, x2]) => {
+                  drawHFenceSeg(x1, x2, chosenFy);
+                  fenceColliders.push({ minX: x1, maxX: x2, minY: chosenFy - 5, maxY: chosenFy + 6 });
+                });
+              }
+            });
+
+            // Vertical sides (West & East outside walls)
+            [-1, 1].forEach(dir => {
+              const edgeBase = dir < 0 ? rx : rx + rw;
+              let chosenRuns = null;
+              let chosenFx = 0;
+              for (const d of [primaryDist, fallbackDist]) {
+                const fx = edgeBase + dir * d;
+                if (fx < 2.2 * TILE || fx > W - 2.2 * TILE) continue;
+                const runs = collectVFenceRuns(fx, ry - d + 12, ry + rh + d - 12);
+                if (runs.length > 0) {
+                  chosenRuns = runs;
+                  chosenFx = fx;
+                  break;
+                }
+              }
+              if (chosenRuns) {
+                chosenRuns.forEach(([y1, y2]) => {
+                  drawVFenceSeg(chosenFx, y1, y2);
+                  fenceColliders.push({ minX: chosenFx - 5, maxX: chosenFx + 5, minY: y1, maxY: y2 });
+                });
+              }
+            });
+          });
+
+          window.__FENCE_COLLIDERS = fenceColliders;
         }
 
         // 15. RENDER ALL WALLS & DOORWAYS PASS
@@ -2901,6 +3059,11 @@ const ROOMS = [
   const outBlueprint = path.join(projectRoot, 'client', 'assets', 'office_master_blueprint.png');
   await page.screenshot({ path: outBlueprint });
   console.log('Saved Phase 2 master blueprint to', outBlueprint);
+
+  const fenceColliders = await page.evaluate(() => window.__FENCE_COLLIDERS || []);
+  const fenceJs = `// Auto-generated by scripts/build_master_map.js - matches rendered garden fences 1:1\nwindow.FENCE_COLLIDERS = ${JSON.stringify(fenceColliders)};\n`;
+  fs.writeFileSync(path.join(projectRoot, 'client', 'fenceColliders.js'), fenceJs);
+  console.log(`Saved ${fenceColliders.length} garden fence colliders to client/fenceColliders.js`);
 
   const meta = {
     mapSize: { width: CANVAS_WIDTH, height: CANVAS_HEIGHT, tilesX: MAP_WIDTH_TILES, tilesY: MAP_HEIGHT_TILES, tileSize: TILE_SIZE },
