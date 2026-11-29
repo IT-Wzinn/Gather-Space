@@ -2058,8 +2058,20 @@ function updateUserNames(name) {
     el.textContent = name;
   });
   const initialChar = (name || 'L').trim().charAt(0).toUpperCase();
+  const avatarUrl = window.currentAuthUser && window.currentAuthUser.avatarUrl;
   document.querySelectorAll('.dock-user-avatar').forEach(el => {
-    el.textContent = initialChar;
+    if (avatarUrl) {
+      el.textContent = '';
+      const img = document.createElement('img');
+      img.src = avatarUrl;
+      img.alt = name || 'Avatar';
+      img.referrerPolicy = 'no-referrer';
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;';
+      img.onerror = () => { el.textContent = initialChar; };
+      el.appendChild(img);
+    } else {
+      el.textContent = initialChar;
+    }
   });
   updateOnlineRoster();
 }
@@ -2899,7 +2911,7 @@ function loadSavedSettings() {
 }
 
 window.currentAuthUser = null;
-window.authProvidersConfig = { google: false, github: false };
+window.googleAuthConfig = { oauthEnabled: false, gsiEnabled: false, clientId: '', jsOrigin: '', redirectUri: '' };
 
 function applyAuthUser(user) {
   window.currentAuthUser = user || null;
@@ -2907,82 +2919,116 @@ function applyAuthUser(user) {
   const loggedInBox = document.getElementById('authLoggedInBox');
   const avatarInitial = document.getElementById('headerAvatarInitial');
   const avatarImg = document.getElementById('headerAvatarImg');
+  const menuAvatarInitial = document.getElementById('menuAvatarInitial');
+  const menuAvatarImg = document.getElementById('menuAvatarImg');
   const userEmailEl = document.getElementById('headerUserEmail');
+  const verifiedBadge = document.getElementById('headerVerifiedBadge');
+  const menuUserName = document.getElementById('menuUserName');
+  const menuUserEmail = document.getElementById('menuUserEmail');
   const providerBadge = document.getElementById('headerProviderBadge');
+  const accountMenu = document.getElementById('authAccountMenu');
 
   if (!user) {
     if (loggedOutBox) loggedOutBox.classList.remove('hidden');
     if (loggedInBox) loggedInBox.classList.add('hidden');
-    if (avatarImg) {
-      avatarImg.src = '';
-      avatarImg.classList.add('hidden');
-    }
+    if (accountMenu) accountMenu.classList.add('hidden');
+    [avatarImg, menuAvatarImg].forEach((img) => {
+      if (img) {
+        img.src = '';
+        img.classList.add('hidden');
+      }
+    });
+    if (verifiedBadge) verifiedBadge.classList.add('hidden');
     return;
   }
 
   if (loggedOutBox) loggedOutBox.classList.add('hidden');
   if (loggedInBox) loggedInBox.classList.remove('hidden');
 
-  const displayName = (user.name || user.username || user.email || 'User').trim();
-  const initialChar = displayName.charAt(0).toUpperCase() || 'U';
+  const displayName = (user.name || user.email || 'Google User').trim();
+  const initialChar = displayName.charAt(0).toUpperCase() || 'G';
   if (avatarInitial) avatarInitial.textContent = initialChar;
+  if (menuAvatarInitial) menuAvatarInitial.textContent = initialChar;
 
-  if (avatarImg) {
+  [avatarImg, menuAvatarImg].forEach((img) => {
+    if (!img) return;
     if (user.avatarUrl) {
-      avatarImg.src = user.avatarUrl;
-      avatarImg.classList.remove('hidden');
+      img.src = user.avatarUrl;
+      img.classList.remove('hidden');
     } else {
-      avatarImg.src = '';
-      avatarImg.classList.add('hidden');
+      img.src = '';
+      img.classList.add('hidden');
     }
-  }
+  });
 
   if (userEmailEl) {
-    const extra = user.email && user.email !== displayName ? ` (${user.email})` : '';
-    userEmailEl.textContent = `${displayName}${extra}`;
+    userEmailEl.textContent = user.email || displayName;
   }
+  if (verifiedBadge) {
+    verifiedBadge.classList.toggle('hidden', !user.emailVerified);
+  }
+  if (menuUserName) menuUserName.textContent = displayName;
+  if (menuUserEmail) menuUserEmail.textContent = user.email || '';
 
   if (providerBadge) {
-    const isGh = user.provider === 'github';
-    providerBadge.textContent = isGh ? 'GitHub' : 'Google';
-    providerBadge.classList.toggle('github', isGh);
+    if (user.emailVerified && !user.isDemo) {
+      providerBadge.textContent = 'Google Đã xác thực';
+      providerBadge.classList.remove('demo');
+    } else {
+      providerBadge.textContent = user.isDemo ? 'Tài khoản thử nghiệm' : 'Tài khoản Google';
+      providerBadge.classList.toggle('demo', !!user.isDemo);
+    }
   }
+}
+
+function loadGoogleIdentityScript(clientId, onCredential) {
+  if (!clientId || window.__gsiScriptLoaded) return;
+  window.__gsiScriptLoaded = true;
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.defer = true;
+  s.onload = () => {
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: onCredential,
+      auto_select: false,
+      ux_mode: 'popup'
+    });
+    if (!window.currentAuthUser) {
+      window.google.accounts.id.prompt();
+    }
+  };
+  document.head.appendChild(s);
 }
 
 function setupAuthUI() {
   const btnGoogle = document.getElementById('btnLoginGoogle');
-  const btnGithub = document.getElementById('btnLoginGithub');
+  const btnMenuToggle = document.getElementById('btnAccountMenuToggle');
+  const accountMenu = document.getElementById('authAccountMenu');
+  const btnSwitchAccount = document.getElementById('btnSwitchGoogleAccount');
   const btnLogout = document.getElementById('btnAuthLogout');
   const modal = document.getElementById('oauthLoginModal');
   const overlay = document.getElementById('oauthModalOverlay');
   const closeBtn = document.getElementById('oauthCloseBtn');
   const form = document.getElementById('oauthLoginForm');
-  const brandPill = document.getElementById('oauthBrandPill');
-  const modalTitle = document.getElementById('oauthModalTitle');
   const nameInput = document.getElementById('oauthNameInput');
-  const emailLabel = document.getElementById('oauthEmailLabel');
   const emailInput = document.getElementById('oauthEmailInput');
   const errorBox = document.getElementById('oauthFormError');
+  const originHint = document.getElementById('oauthOriginHint');
+  const redirectHint = document.getElementById('oauthRedirectHint');
 
-  let activeProvider = 'google';
+  const closeMenu = () => {
+    if (accountMenu) accountMenu.classList.add('hidden');
+    if (btnMenuToggle) btnMenuToggle.setAttribute('aria-expanded', 'false');
+  };
 
-  const openModal = (provider) => {
-    activeProvider = provider === 'github' ? 'github' : 'google';
+  const openModal = () => {
     if (!modal) return;
-    const isGh = activeProvider === 'github';
-    if (brandPill) {
-      brandPill.textContent = isGh ? 'GitHub' : 'Google';
-      brandPill.classList.toggle('github', isGh);
-    }
-    if (modalTitle) {
-      modalTitle.textContent = isGh ? 'Đăng nhập bằng GitHub' : 'Đăng nhập bằng Google';
-    }
-    if (emailLabel) {
-      emailLabel.textContent = isGh ? 'GitHub username hoặc email' : 'Email Google';
-    }
-    if (emailInput) {
-      emailInput.placeholder = isGh ? 'Ví dụ: it-wzinn hoặc ten@gmail.com' : 'Ví dụ: tenban@gmail.com';
-    }
+    closeMenu();
+    if (originHint) originHint.textContent = window.googleAuthConfig.jsOrigin || window.location.origin;
+    if (redirectHint) redirectHint.textContent = window.googleAuthConfig.redirectUri || `${window.location.origin}/auth/google/callback`;
     if (nameInput) nameInput.value = '';
     if (emailInput) emailInput.value = '';
     if (errorBox) errorBox.classList.add('hidden');
@@ -2994,19 +3040,79 @@ function setupAuthUI() {
     if (modal) modal.classList.add('hidden');
   };
 
-  const startProviderLogin = (provider) => {
-    const isConfigured = provider === 'github'
-      ? window.authProvidersConfig.github
-      : window.authProvidersConfig.google;
-    if (isConfigured) {
-      window.location.href = provider === 'github' ? '/auth/github' : '/auth/google';
-      return;
+  const handleGsiCredential = async (response) => {
+    if (!response || !response.credential) return;
+    try {
+      const res = await fetch('/api/auth/google-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential: response.credential })
+      });
+      const data = await res.json();
+      if (res.ok && data.authenticated && data.user) {
+        applyAuthUser(data.user);
+        showRoomBannerToast(`✅ Đã đăng nhập Google: ${data.user.name}`);
+      } else if (data && data.error) {
+        showRoomBannerToast(`⚠️ ${data.error}`);
+      }
+    } catch {
+      showRoomBannerToast('⚠️ Không thể xác thực tài khoản Google.');
     }
-    openModal(provider);
   };
 
-  if (btnGoogle) btnGoogle.addEventListener('click', () => startProviderLogin('google'));
-  if (btnGithub) btnGithub.addEventListener('click', () => startProviderLogin('github'));
+  const startGoogleLogin = () => {
+    closeMenu();
+    const cfg = window.googleAuthConfig || {};
+    if (cfg.oauthEnabled) {
+      const w = 500;
+      const h = 640;
+      const left = Math.round(window.screenX + (window.outerWidth - w) / 2);
+      const top = Math.round(window.screenY + (window.outerHeight - h) / 2);
+      const popup = window.open(
+        '/auth/google?mode=popup',
+        'GatherGoogleAuth',
+        `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,status=no`
+      );
+      if (!popup || popup.closed) {
+        window.location.href = '/auth/google';
+      }
+      return;
+    }
+    if (cfg.gsiEnabled && cfg.clientId && window.google?.accounts?.id) {
+      window.google.accounts.id.prompt();
+      return;
+    }
+    openModal();
+  };
+
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'gather-google-auth-success' && msg.user) {
+      applyAuthUser(msg.user);
+      closeModal();
+      showRoomBannerToast(`✅ Đã đăng nhập Google: ${msg.user.name}`);
+    } else if (msg.type === 'gather-google-auth-error') {
+      showRoomBannerToast(`⚠️ ${msg.error || 'Đăng nhập Google thất bại.'}`);
+    }
+  });
+
+  if (btnGoogle) btnGoogle.addEventListener('click', startGoogleLogin);
+  if (btnSwitchAccount) btnSwitchAccount.addEventListener('click', startGoogleLogin);
+  if (btnMenuToggle && accountMenu) {
+    btnMenuToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = accountMenu.classList.contains('hidden');
+      accountMenu.classList.toggle('hidden', !willOpen);
+      btnMenuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    document.addEventListener('click', (e) => {
+      if (!accountMenu.classList.contains('hidden') && !e.target.closest('#authLoggedInBox')) {
+        closeMenu();
+      }
+    });
+  }
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
   if (overlay) overlay.addEventListener('click', closeModal);
 
@@ -3017,7 +3123,7 @@ function setupAuthUI() {
       const contactVal = emailInput ? emailInput.value.trim() : '';
       if (!nameVal) {
         if (errorBox) {
-          errorBox.textContent = 'Vui lòng nhập tên hiển thị của bạn.';
+          errorBox.textContent = 'Vui lòng nhập họ tên hiển thị.';
           errorBox.classList.remove('hidden');
         }
         return;
@@ -3026,25 +3132,20 @@ function setupAuthUI() {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: activeProvider,
-            name: nameVal,
-            email: contactVal,
-            username: activeProvider === 'github' && !contactVal.includes('@') ? contactVal.replace(/^@/, '') : ''
-          })
+          body: JSON.stringify({ provider: 'google', name: nameVal, email: contactVal })
         });
         const data = await res.json();
         if (!res.ok || !data.authenticated) {
           if (errorBox) {
-            errorBox.textContent = data.error || 'Không thể đăng nhập, vui lòng thử lại.';
+            errorBox.textContent = data.error || 'Không thể tạo tài khoản thử nghiệm.';
             errorBox.classList.remove('hidden');
           }
           return;
         }
         applyAuthUser(data.user);
         closeModal();
-        showRoomBannerToast(`✅ Đã đăng nhập ${activeProvider === 'github' ? 'GitHub' : 'Google'}: ${data.user.name}`);
-      } catch (err) {
+        showRoomBannerToast(`✅ Đã đăng nhập tài khoản: ${data.user.name}`);
+      } catch {
         if (errorBox) {
           errorBox.textContent = 'Lỗi kết nối máy chủ.';
           errorBox.classList.remove('hidden');
@@ -3055,24 +3156,35 @@ function setupAuthUI() {
 
   if (btnLogout) {
     btnLogout.addEventListener('click', async () => {
+      closeMenu();
       try {
         await fetch('/api/auth/logout', { method: 'POST' });
       } catch {}
+      if (window.google?.accounts?.id) {
+        try { window.google.accounts.id.disableAutoSelect(); } catch {}
+      }
       applyAuthUser(null);
-      showRoomBannerToast('👋 Đã đăng xuất tài khoản.');
+      showRoomBannerToast('👋 Đã đăng xuất tài khoản Google.');
     });
   }
 
   fetch('/api/auth/me')
     .then(r => r.json())
     .then(data => {
-      if (data && data.providers) window.authProvidersConfig = data.providers;
+      if (data && data.google) {
+        window.googleAuthConfig = data.google;
+        if (data.google.gsiEnabled && data.google.clientId) {
+          loadGoogleIdentityScript(data.google.clientId, handleGsiCredential);
+        }
+      }
       applyAuthUser(data && data.authenticated ? data.user : null);
       const urlParams = new URLSearchParams(window.location.search);
-      const promptProvider = urlParams.get('auth_prompt');
-      if (promptProvider === 'google' || promptProvider === 'github') {
+      if (urlParams.get('auth_prompt') === 'google') {
         window.history.replaceState({}, '', window.location.pathname);
-        openModal(promptProvider);
+        openModal();
+      } else if (urlParams.get('auth_error')) {
+        window.history.replaceState({}, '', window.location.pathname);
+        showRoomBannerToast('⚠️ Không thể xác thực Google, vui lòng thử lại.');
       }
     })
     .catch(() => {

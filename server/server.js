@@ -66,7 +66,7 @@ app.get('/api/rooms', (req, res) => {
   });
 });
 
-// OAuth 2.0 & Signed Session Auth routes (Google / GitHub)
+// Google OAuth 2.0 & GIS Token & Signed Session Auth routes
 registerAuthRoutes(app);
 
 // Fallback to index.html for SPA-like navigation

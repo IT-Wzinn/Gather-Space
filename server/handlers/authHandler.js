@@ -1,14 +1,29 @@
 // server/handlers/authHandler.js
-// Authentication routes supporting real Google & GitHub OAuth 2.0 (when configured via env vars)
-// with signed HTTP-only session cookies and interactive session sign-in fallback.
+// Google-only Authentication supporting:
+// 1. Real Google OAuth 2.0 Authorization Code flow (popup or redirect) when GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET are set
+// 2. Real Google Identity Services (GIS One-Tap / Credential) verification when GOOGLE_CLIENT_ID is set
+// 3. Persistent accounts in server/database/db.js backed by signed HttpOnly session cookies
 const crypto = require('crypto');
+const db = require('../database/db');
 
 const SESSION_COOKIE = 'gs_session';
 const STATE_COOKIE = 'gs_oauth_state';
-const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60;
+const SESSION_MAX_AGE_SEC = 14 * 24 * 60 * 60; // 14 days
 
 function getSessionSecret() {
   return process.env.SESSION_SECRET || 'gather_space_dev_session_secret_change_in_prod';
+}
+
+function getGoogleClientId() {
+  return String(process.env.GOOGLE_CLIENT_ID || '').trim();
+}
+
+function getGoogleClientSecret() {
+  return String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+}
+
+function isGoogleOAuthConfigured() {
+  return !!(getGoogleClientId() && getGoogleClientSecret());
 }
 
 function parseCookies(req) {
@@ -81,87 +96,152 @@ function getBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
-function isGoogleConfigured() {
-  return !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-}
-
-function isGithubConfigured() {
-  return !!(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET);
-}
-
-function buildSessionUser(raw) {
-  const name = String(raw.name || raw.username || 'User').trim().slice(0, 64);
-  const email = String(raw.email || '').trim().slice(0, 120);
-  const username = String(raw.username || '').trim().slice(0, 64);
-  const provider = raw.provider === 'github' ? 'github' : 'google';
-  const avatarUrl = typeof raw.avatarUrl === 'string' && /^https?:\/\//i.test(raw.avatarUrl) ? raw.avatarUrl : '';
+function toPublicUser(account) {
+  if (!account) return null;
   return {
-    provider,
-    name: name || username || email || 'User',
-    email: email || (username ? `@${username}` : ''),
-    username,
-    avatarUrl,
-    exp: Date.now() + SESSION_MAX_AGE_SEC * 1000
+    id: account.id || '',
+    provider: 'google',
+    name: account.name || account.email || 'Google User',
+    givenName: account.givenName || '',
+    familyName: account.familyName || '',
+    email: account.email || '',
+    emailVerified: Boolean(account.emailVerified),
+    isDemo: Boolean(account.isDemo),
+    avatarUrl: account.avatarUrl || '',
+    createdAt: account.createdAt || Date.now(),
+    lastLoginAt: account.lastLoginAt || Date.now(),
+    loginCount: account.loginCount || 1
   };
+}
+
+function issueSessionCookie(req, res, account) {
+  const isSecure = getBaseUrl(req).startsWith('https://');
+  setSignedCookie(
+    res,
+    SESSION_COOKIE,
+    {
+      accountKey: account.key,
+      id: account.id,
+      provider: 'google',
+      name: account.name,
+      email: account.email,
+      avatarUrl: account.avatarUrl,
+      emailVerified: Boolean(account.emailVerified),
+      isDemo: Boolean(account.isDemo),
+      createdAt: account.createdAt,
+      lastLoginAt: account.lastLoginAt,
+      loginCount: account.loginCount,
+      exp: Date.now() + SESSION_MAX_AGE_SEC * 1000
+    },
+    SESSION_MAX_AGE_SEC,
+    isSecure
+  );
+}
+
+function renderPopupResultHtml(ok, payloadOrErr) {
+  const safeData = JSON.stringify(payloadOrErr || {});
+  const targetScript = ok
+    ? `if (window.opener && !window.opener.closed) {
+         window.opener.postMessage({ type: 'gather-google-auth-success', user: ${safeData} }, window.location.origin);
+       }
+       window.close();`
+    : `if (window.opener && !window.opener.closed) {
+         window.opener.postMessage({ type: 'gather-google-auth-error', error: ${safeData} }, window.location.origin);
+       }`;
+  return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Đăng nhập Google</title></head>
+<body style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#0f172a;">
+  <div style="text-align:center;padding:24px;">
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px;">${ok ? 'Đăng nhập Google thành công!' : 'Không thể hoàn tất đăng nhập'}</div>
+    <div style="font-size:13px;color:#64748b;">${ok ? 'Cửa sổ này sẽ tự động đóng...' : 'Vui lòng đóng cửa sổ và thử lại.'}</div>
+  </div>
+  <script>${targetScript}</script>
+</body></html>`;
 }
 
 function registerAuthRoutes(app) {
   app.get('/api/auth/me', (req, res) => {
     const cookies = parseCookies(req);
     const session = verifySignedPayload(cookies[SESSION_COOKIE]);
+    const dbAccount = session && session.accountKey ? db.getAccountByKey(session.accountKey) : null;
+    const activeUser = dbAccount ? toPublicUser(dbAccount) : (session ? toPublicUser(session) : null);
+    const baseUrl = getBaseUrl(req);
+    const clientId = getGoogleClientId();
+
     res.json({
-      authenticated: !!session,
-      user: session
-        ? {
-            provider: session.provider,
-            name: session.name,
-            email: session.email,
-            username: session.username || '',
-            avatarUrl: session.avatarUrl || ''
-          }
-        : null,
-      providers: {
-        google: isGoogleConfigured(),
-        github: isGithubConfigured()
+      authenticated: !!activeUser,
+      user: activeUser,
+      google: {
+        oauthEnabled: isGoogleOAuthConfigured(),
+        gsiEnabled: !!clientId,
+        clientId,
+        jsOrigin: baseUrl,
+        redirectUri: `${baseUrl}/auth/google/callback`
       }
     });
   });
 
+  // Verify Google Identity Services (GIS) ID Token JWT directly with Google
+  app.post('/api/auth/google-token', async (req, res) => {
+    try {
+      const clientId = getGoogleClientId();
+      if (!clientId) {
+        return res.status(400).json({ error: 'Máy chủ chưa cấu hình GOOGLE_CLIENT_ID.' });
+      }
+      const credential = String((req.body && req.body.credential) || '').trim();
+      if (!credential) {
+        return res.status(400).json({ error: 'Thiếu Google ID token.' });
+      }
+
+      const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      const tokenInfo = await verifyRes.json();
+      if (!verifyRes.ok || !tokenInfo || !tokenInfo.sub || tokenInfo.aud !== clientId) {
+        return res.status(401).json({ error: 'Google ID token không hợp lệ hoặc không khớp Client ID.' });
+      }
+
+      const account = db.upsertGoogleAccount({
+        sub: tokenInfo.sub,
+        email: tokenInfo.email || '',
+        name: tokenInfo.name || tokenInfo.given_name || tokenInfo.email,
+        givenName: tokenInfo.given_name || '',
+        familyName: tokenInfo.family_name || '',
+        avatarUrl: tokenInfo.picture || '',
+        emailVerified: tokenInfo.email_verified === 'true' || tokenInfo.email_verified === true,
+        isDemo: false
+      });
+
+      issueSessionCookie(req, res, account);
+      return res.json({ authenticated: true, user: toPublicUser(account) });
+    } catch (err) {
+      console.error('[Auth:GoogleToken] Verify error:', err.message);
+      return res.status(500).json({ error: 'Lỗi xác thực Google token.' });
+    }
+  });
+
+  // Offline / Demo Google-style account login (used only when server lacks GOOGLE_CLIENT_ID)
   app.post('/api/auth/login', (req, res) => {
     const body = req.body || {};
-    const provider = body.provider === 'github' ? 'github' : 'google';
     const name = String(body.name || '').trim();
-    const email = String(body.email || '').trim();
-    const username = String(body.username || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
 
-    if (!name && !username) {
-      return res.status(400).json({ error: 'Vui lòng nhập tên tài khoản để đăng nhập.' });
+    if (!name) {
+      return res.status(400).json({ error: 'Vui lòng nhập tên tài khoản để tiếp tục.' });
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Địa chỉ email chưa đúng định dạng.' });
     }
 
-    const isGhHandle = provider === 'github' && email && !email.includes('@');
-    const finalUsername = username || (isGhHandle ? email.replace(/^@/, '') : '');
-    const finalEmail = isGhHandle
-      ? `@${email.replace(/^@/, '')}`
-      : (email || (finalUsername ? `@${finalUsername}` : ''));
-
-    const user = buildSessionUser({
-      provider,
-      name: name || finalUsername,
-      email: finalEmail,
-      username: finalUsername
+    const slug = name.toLowerCase().replace(/[^a-z0-9]/g, '') || 'member';
+    const account = db.upsertGoogleAccount({
+      name,
+      email: email || `${slug}@gmail.com`,
+      emailVerified: false,
+      isDemo: true
     });
-    const isSecure = getBaseUrl(req).startsWith('https://');
-    setSignedCookie(res, SESSION_COOKIE, user, SESSION_MAX_AGE_SEC, isSecure);
+    issueSessionCookie(req, res, account);
 
     return res.json({
       authenticated: true,
-      user: {
-        provider: user.provider,
-        name: user.name,
-        email: user.email,
-        username: user.username,
-        avatarUrl: user.avatarUrl
-      }
+      user: toPublicUser(account)
     });
   });
 
@@ -170,18 +250,20 @@ function registerAuthRoutes(app) {
     res.json({ authenticated: false, user: null });
   });
 
-  // Real Google OAuth 2.0
+  // Real Google OAuth 2.0 Authorization Code flow (supports popup or redirect)
   app.get('/auth/google', (req, res) => {
-    if (!isGoogleConfigured()) {
+    const mode = req.query.mode === 'popup' ? 'popup' : 'redirect';
+    if (!isGoogleOAuthConfigured()) {
       return res.redirect('/?auth_prompt=google');
     }
+
     const state = crypto.randomBytes(16).toString('hex');
     const isSecure = getBaseUrl(req).startsWith('https://');
-    setSignedCookie(res, STATE_COOKIE, { state, provider: 'google', exp: Date.now() + 600000 }, 600, isSecure);
+    setSignedCookie(res, STATE_COOKIE, { state, mode, exp: Date.now() + 600000 }, 600, isSecure);
 
     const redirectUri = `${getBaseUrl(req)}/auth/google/callback`;
     const params = new URLSearchParams({
-      client_id: process.env.GOOGLE_CLIENT_ID,
+      client_id: getGoogleClientId(),
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: 'openid email profile',
@@ -192,14 +274,18 @@ function registerAuthRoutes(app) {
   });
 
   app.get('/auth/google/callback', async (req, res) => {
+    let mode = 'redirect';
     try {
       const { code, state } = req.query || {};
       const cookies = parseCookies(req);
       const saved = verifySignedPayload(cookies[STATE_COOKIE]);
       clearCookie(res, STATE_COOKIE);
+      if (saved && saved.mode === 'popup') mode = 'popup';
 
-      if (!code || !saved || saved.provider !== 'google' || saved.state !== state) {
-        return res.redirect('/?auth_error=google_state');
+      if (!code || !saved || saved.state !== state) {
+        return mode === 'popup'
+          ? res.status(400).send(renderPopupResultHtml(false, 'Trạng thái OAuth không hợp lệ.'))
+          : res.redirect('/?auth_error=google_state');
       }
 
       const redirectUri = `${getBaseUrl(req)}/auth/google/callback`;
@@ -208,118 +294,46 @@ function registerAuthRoutes(app) {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           code: String(code),
-          client_id: process.env.GOOGLE_CLIENT_ID,
-          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          client_id: getGoogleClientId(),
+          client_secret: getGoogleClientSecret(),
           redirect_uri: redirectUri,
           grant_type: 'authorization_code'
         })
       });
       const tokenData = await tokenRes.json();
       if (!tokenData.access_token) {
-        return res.redirect('/?auth_error=google_token');
+        return mode === 'popup'
+          ? res.status(401).send(renderPopupResultHtml(false, 'Không lấy được token từ Google.'))
+          : res.redirect('/?auth_error=google_token');
       }
 
       const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: { Authorization: `Bearer ${tokenData.access_token}` }
       });
       const profile = await infoRes.json();
-      const user = buildSessionUser({
-        provider: 'google',
-        name: profile.name || profile.given_name || profile.email,
+      const account = db.upsertGoogleAccount({
+        sub: profile.sub || '',
         email: profile.email || '',
-        avatarUrl: profile.picture || ''
+        name: profile.name || profile.given_name || profile.email,
+        givenName: profile.given_name || '',
+        familyName: profile.family_name || '',
+        avatarUrl: profile.picture || '',
+        emailVerified: Boolean(profile.email_verified),
+        isDemo: false
       });
-      const isSecure = getBaseUrl(req).startsWith('https://');
-      setSignedCookie(res, SESSION_COOKIE, user, SESSION_MAX_AGE_SEC, isSecure);
+
+      issueSessionCookie(req, res, account);
+      const publicUser = toPublicUser(account);
+
+      if (mode === 'popup') {
+        return res.send(renderPopupResultHtml(true, publicUser));
+      }
       return res.redirect('/');
     } catch (err) {
       console.error('[Auth:Google] Callback error:', err.message);
-      return res.redirect('/?auth_error=google_failed');
-    }
-  });
-
-  // Real GitHub OAuth 2.0
-  app.get('/auth/github', (req, res) => {
-    if (!isGithubConfigured()) {
-      return res.redirect('/?auth_prompt=github');
-    }
-    const state = crypto.randomBytes(16).toString('hex');
-    const isSecure = getBaseUrl(req).startsWith('https://');
-    setSignedCookie(res, STATE_COOKIE, { state, provider: 'github', exp: Date.now() + 600000 }, 600, isSecure);
-
-    const redirectUri = `${getBaseUrl(req)}/auth/github/callback`;
-    const params = new URLSearchParams({
-      client_id: process.env.GITHUB_CLIENT_ID,
-      redirect_uri: redirectUri,
-      scope: 'read:user user:email',
-      state
-    });
-    return res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`);
-  });
-
-  app.get('/auth/github/callback', async (req, res) => {
-    try {
-      const { code, state } = req.query || {};
-      const cookies = parseCookies(req);
-      const saved = verifySignedPayload(cookies[STATE_COOKIE]);
-      clearCookie(res, STATE_COOKIE);
-
-      if (!code || !saved || saved.provider !== 'github' || saved.state !== state) {
-        return res.redirect('/?auth_error=github_state');
-      }
-
-      const redirectUri = `${getBaseUrl(req)}/auth/github/callback`;
-      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          client_id: process.env.GITHUB_CLIENT_ID,
-          client_secret: process.env.GITHUB_CLIENT_SECRET,
-          code: String(code),
-          redirect_uri: redirectUri
-        })
-      });
-      const tokenData = await tokenRes.json();
-      if (!tokenData.access_token) {
-        return res.redirect('/?auth_error=github_token');
-      }
-
-      const ghHeaders = {
-        Authorization: `Bearer ${tokenData.access_token}`,
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'Gather-Space-App'
-      };
-      const userRes = await fetch('https://api.github.com/user', { headers: ghHeaders });
-      const ghUser = await userRes.json();
-
-      let primaryEmail = ghUser.email || '';
-      if (!primaryEmail) {
-        try {
-          const emailsRes = await fetch('https://api.github.com/user/emails', { headers: ghHeaders });
-          const emails = await emailsRes.json();
-          if (Array.isArray(emails)) {
-            const best = emails.find(e => e.primary && e.verified) || emails.find(e => e.verified) || emails[0];
-            if (best && best.email) primaryEmail = best.email;
-          }
-        } catch {}
-      }
-
-      const user = buildSessionUser({
-        provider: 'github',
-        name: ghUser.name || ghUser.login,
-        username: ghUser.login || '',
-        email: primaryEmail || (ghUser.login ? `@${ghUser.login}` : ''),
-        avatarUrl: ghUser.avatar_url || ''
-      });
-      const isSecure = getBaseUrl(req).startsWith('https://');
-      setSignedCookie(res, SESSION_COOKIE, user, SESSION_MAX_AGE_SEC, isSecure);
-      return res.redirect('/');
-    } catch (err) {
-      console.error('[Auth:GitHub] Callback error:', err.message);
-      return res.redirect('/?auth_error=github_failed');
+      return mode === 'popup'
+        ? res.status(500).send(renderPopupResultHtml(false, 'Lỗi kết nối xác thực Google.'))
+        : res.redirect('/?auth_error=google_failed');
     }
   });
 }

@@ -9,6 +9,7 @@ const DB_FILE = path.join(__dirname, 'data.json');
 // Cấu trúc dữ liệu khởi tạo
 const DEFAULT_SCHEMA = {
   users: {},
+  accounts: {},
   rooms: {
     reception: { id: 'reception', name: 'Sảnh Lễ Tân', topic: 'Chào đón thành viên mới' },
     central_lounge: { id: 'central_lounge', name: 'Sảnh Nghỉ Ngơi', topic: 'Khu vực giao lưu & trò chuyện' },
@@ -29,7 +30,11 @@ class Database {
     try {
       if (fs.existsSync(DB_FILE)) {
         const raw = fs.readFileSync(DB_FILE, 'utf8');
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        if (!parsed.accounts) parsed.accounts = {};
+        if (!parsed.users) parsed.users = {};
+        if (!parsed.chat_history) parsed.chat_history = [];
+        return parsed;
       }
     } catch (err) {
       console.warn('[Database] Could not read database file, initializing default:', err.message);
@@ -68,6 +73,46 @@ class Database {
   getUser(name) {
     if (!name) return null;
     return this.data.users[name.trim().toLowerCase()] || null;
+  }
+
+  // --- Persistent Auth Accounts Collection ---
+  upsertGoogleAccount(profile) {
+    if (!profile) return null;
+    if (!this.data.accounts) this.data.accounts = {};
+    const normEmail = String(profile.email || '').trim().toLowerCase();
+    const normSub = String(profile.sub || '').trim();
+    const key = normSub ? `google:${normSub}` : `email:${normEmail || String(profile.name || '').trim().toLowerCase()}`;
+    if (!key || key === 'email:') return null;
+
+    const now = Date.now();
+    const existing = this.data.accounts[key];
+    const record = {
+      id: (existing && existing.id) || `acc_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      key,
+      provider: 'google',
+      googleSub: normSub || (existing && existing.googleSub) || '',
+      name: String(profile.name || (existing && existing.name) || normEmail || 'Google User').trim().slice(0, 64),
+      givenName: String(profile.givenName || (existing && existing.givenName) || '').trim().slice(0, 32),
+      familyName: String(profile.familyName || (existing && existing.familyName) || '').trim().slice(0, 32),
+      email: normEmail || (existing && existing.email) || '',
+      emailVerified: Boolean(profile.emailVerified),
+      isDemo: Boolean(profile.isDemo),
+      avatarUrl: typeof profile.avatarUrl === 'string' && /^https?:\/\//i.test(profile.avatarUrl)
+        ? profile.avatarUrl
+        : ((existing && existing.avatarUrl) || ''),
+      createdAt: (existing && existing.createdAt) || now,
+      lastLoginAt: now,
+      loginCount: ((existing && existing.loginCount) || 0) + 1
+    };
+
+    this.data.accounts[key] = record;
+    this.saveData();
+    return record;
+  }
+
+  getAccountByKey(key) {
+    if (!key || !this.data.accounts) return null;
+    return this.data.accounts[key] || null;
   }
 
   // --- Chat History Collection ---
