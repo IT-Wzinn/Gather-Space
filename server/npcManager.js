@@ -49,6 +49,19 @@ const NPC_SPRITES = [
   { characterId: 'char_10', sprite: 'assets/characters/char_10_intern.png' }
 ];
 
+const DOG_SPRITES = [
+  { characterId: 'dog_1', sprite: 'assets/dogs/dog_01_corgi.png' },
+  { characterId: 'dog_2', sprite: 'assets/dogs/dog_02_shiba.png' },
+  { characterId: 'dog_3', sprite: 'assets/dogs/dog_03_husky.png' },
+  { characterId: 'dog_4', sprite: 'assets/dogs/dog_04_golden.png' },
+  { characterId: 'dog_5', sprite: 'assets/dogs/dog_05_dalmatian.png' },
+  { characterId: 'dog_6', sprite: 'assets/dogs/dog_06_poodle.png' },
+  { characterId: 'dog_7', sprite: 'assets/dogs/dog_07_pug.png' },
+  { characterId: 'dog_8', sprite: 'assets/dogs/dog_08_blacklab.png' },
+  { characterId: 'dog_9', sprite: 'assets/dogs/dog_09_beagle.png' },
+  { characterId: 'dog_10', sprite: 'assets/dogs/dog_10_pomeranian.png' }
+];
+
 function shuffleArray(list) {
   const arr = list.slice();
   for (let i = arr.length - 1; i > 0; i--) {
@@ -95,15 +108,27 @@ class NpcManager {
     const names = shuffleArray(NPC_VIETNAMESE_NAMES);
     let idx = 0;
 
-    const addNpc = ({ x, y, direction, isMoving = false, isSitting = false, seatId = null, currentRoom = null }) => {
+    const addNpc = ({
+      x,
+      y,
+      direction,
+      isMoving = false,
+      isSitting = false,
+      seatId = null,
+      currentRoom = null,
+      isPet = false,
+      hideName = false,
+      customSprite = null,
+      idOverride = null
+    }) => {
       if (isInsideRoom2(x, y) || currentRoom === 'central_lounge') {
         throw new Error(`NPC attempted placement inside forbidden Room #2 at (${x}, ${y})`);
       }
-      const id = `npc_${idx + 1}`;
-      const spriteSpec = NPC_SPRITES[(idx + Math.floor(Math.random() * NPC_SPRITES.length)) % NPC_SPRITES.length];
+      const id = idOverride || `npc_${idx + 1}`;
+      const spriteSpec = customSprite || NPC_SPRITES[(idx + Math.floor(Math.random() * NPC_SPRITES.length)) % NPC_SPRITES.length];
       const npc = {
         id,
-        name: names[idx % names.length],
+        name: hideName ? '' : names[idx % names.length],
         characterId: spriteSpec.characterId,
         sprite: spriteSpec.sprite,
         x: Math.round(x),
@@ -116,9 +141,13 @@ class NpcManager {
         isCallLocked: false,
         callLockedWith: null,
         isNpc: true,
+        isPet: !!isPet,
+        hideName: !!hideName,
+        width: isPet ? 34 : 32,
+        height: isPet ? 34 : 52,
         joinedAt: Date.now()
       };
-      idx++;
+      if (!isPet) idx++;
       worldState.players.set(id, npc);
       this.npcs.push(npc);
       return npc;
@@ -255,13 +284,58 @@ class NpcManager {
         route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
         wpIdx: 1,
         speed: cfg.speed,
-        pauseUntil: 0
+        pauseUntil: 0,
+        pauseChance: 0.35
       });
     }
 
+    // 5. 15 Unnamed Roaming Dog NPCs cycling across all 10 breeds, trotting cheerfully around campus (outside Room #2)
+    const dogRoutes = [
+      { speed: 7.4, pts: [{ x: 40, y: 27 }, { x: 68, y: 27 }, { x: 68, y: 53 }, { x: 40, y: 53 }] },
+      { speed: 8.1, pts: [{ x: 69, y: 54 }, { x: 69, y: 27 }, { x: 39, y: 27 }, { x: 39, y: 54 }] },
+      { speed: 7.2, pts: [{ x: 8, y: 27 }, { x: 37, y: 27 }, { x: 37, y: 54 }, { x: 8, y: 54 }] },
+      { speed: 7.8, pts: [{ x: 71, y: 24 }, { x: 105, y: 24 }, { x: 105, y: 56 }, { x: 71, y: 56 }] },
+      { speed: 6.9, pts: [{ x: 41, y: 78 }, { x: 67, y: 78 }, { x: 67, y: 60 }, { x: 41, y: 60 }] },
+      { speed: 8.4, pts: [{ x: 14, y: 5.5 }, { x: 66, y: 5.5 }, { x: 66, y: 25 }, { x: 14, y: 25 }] },
+      { speed: 7.6, pts: [{ x: 73, y: 6 }, { x: 106, y: 6 }, { x: 106, y: 23 }, { x: 73, y: 23 }] },
+      { speed: 7.5, pts: [{ x: 14, y: 81 }, { x: 54, y: 81 }, { x: 96, y: 81 }, { x: 54, y: 81 }] },
+      { speed: 8.0, pts: [{ x: 5, y: 12 }, { x: 5, y: 50 }, { x: 5, y: 82 }, { x: 5, y: 45 }] },
+      { speed: 7.3, pts: [{ x: 108, y: 14 }, { x: 108, y: 50 }, { x: 108, y: 80 }, { x: 108, y: 45 }] },
+      { speed: 7.9, pts: [{ x: 39, y: 55 }, { x: 70, y: 55 }, { x: 70, y: 79 }, { x: 39, y: 79 }] },
+      { speed: 6.8, pts: [{ x: 24, y: 28 }, { x: 54, y: 28 }, { x: 54, y: 6 }, { x: 54, y: 28 }] },
+      { speed: 8.2, pts: [{ x: 88, y: 23 }, { x: 88, y: 58 }, { x: 71, y: 58 }, { x: 71, y: 23 }] },
+      { speed: 7.1, pts: [{ x: 16, y: 55 }, { x: 38, y: 55 }, { x: 38, y: 82 }, { x: 16, y: 82 }] },
+      { speed: 7.7, pts: [{ x: 43, y: 61 }, { x: 65, y: 61 }, { x: 54, y: 74 }, { x: 43, y: 61 }] }
+    ];
+
+    dogRoutes.forEach((cfg, dogIdx) => {
+      const startPt = cfg.pts[0];
+      const dogSprite = DOG_SPRITES[dogIdx % DOG_SPRITES.length];
+      const dog = addNpc({
+        x: startPt.x * TILE,
+        y: startPt.y * TILE,
+        direction: 'right',
+        isMoving: true,
+        isSitting: false,
+        currentRoom: null,
+        isPet: true,
+        hideName: true,
+        customSprite: dogSprite,
+        idOverride: `dog_npc_${dogIdx + 1}`
+      });
+      this.walkers.push({
+        npc: dog,
+        route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
+        wpIdx: 1,
+        speed: cfg.speed,
+        pauseUntil: 0,
+        pauseChance: 0.16
+      });
+    });
+
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.tick(io, worldState), 90);
-    console.log(`[NPC] Initialized ${this.npcs.length} autonomous Vietnamese-named NPCs (0 inside Room #2 central_lounge).`);
+    console.log(`[NPC] Initialized 90 human NPCs + ${dogRoutes.length} roaming unnamed dog NPCs (0 inside Room #2 central_lounge).`);
   }
 
   tick(io, worldState) {
@@ -295,8 +369,9 @@ class NpcManager {
         npc.x = target.x;
         npc.y = target.y;
         w.wpIdx = (w.wpIdx + 1) % route.length;
-        if (Math.random() < 0.35) {
-          w.pauseUntil = now + 900 + Math.floor(Math.random() * 1400);
+        const pChance = typeof w.pauseChance === 'number' ? w.pauseChance : 0.35;
+        if (Math.random() < pChance) {
+          w.pauseUntil = now + (npc.isPet ? 500 : 900) + Math.floor(Math.random() * (npc.isPet ? 700 : 1400));
           npc.isMoving = false;
         }
       } else {

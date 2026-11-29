@@ -266,9 +266,11 @@ class MapEngine {
 
   addRemotePlayer(p) {
     if (!p || !p.id) return;
+    const isPet = !!p.isPet;
+    const hideName = !!p.hideName;
     this.remotePlayers.set(p.id, {
       id: p.id,
-      name: p.name || 'Người dùng',
+      name: hideName ? '' : (p.name || 'Người dùng'),
       characterId: p.characterId || 'char_1',
       sprite: p.sprite || 'assets/characters/char_1_dev.png',
       x: typeof p.x === 'number' ? p.x : 1728,
@@ -283,10 +285,12 @@ class MapEngine {
       lockedWithIds: Array.isArray(p.lockedWithIds) ? p.lockedWithIds : [],
       isCameraOn: !!p.isCameraOn,
       isNpc: !!p.isNpc,
+      isPet,
+      hideName,
       frameIndex: 0,
       animTimer: 0,
-      width: 32,
-      height: 52
+      width: typeof p.width === 'number' ? p.width : (isPet ? 34 : 32),
+      height: typeof p.height === 'number' ? p.height : (isPet ? 34 : 52)
     });
     this.getRemoteSprite(p.sprite);
   }
@@ -2318,18 +2322,20 @@ class MapEngine {
     this.remotePlayers.forEach((rp) => {
       if (rp.isMoving) {
         rp.animTimer = (rp.animTimer || 0) + dt;
-        if (rp.animTimer > 175) {
+        const animStep = rp.isPet ? 115 : 175;
+        if (rp.animTimer > animStep) {
           rp.frameIndex = ((rp.frameIndex || 0) + 1) % 4;
           rp.animTimer = 0;
         }
 
         rp.dustTimer = (rp.dustTimer || 0) + dt;
-        if (rp.dustTimer > 125) {
+        const dustStep = rp.isPet ? 95 : 125;
+        if (rp.dustTimer > dustStep) {
           rp.dustTimer = 0;
-          this.emitMovementDust(rp.x, rp.y, rp.direction, false);
+          this.emitMovementDust(rp.x, rp.y, rp.direction, !!rp.isPet);
         }
 
-        if (rp.isNpc) {
+        if (rp.isNpc && !rp.isPet) {
           const distToLocal = Math.hypot(rp.x - this.player.x, rp.y - this.player.y);
           if (distToLocal < closestMovingNpcDist) {
             closestMovingNpcDist = distToLocal;
@@ -3733,12 +3739,12 @@ class MapEngine {
       else if (rp.direction === 'up') row = 3;
 
       const col = rp.frameIndex || 0;
-      const frameW = 117;
-      const frameH = 210;
+      const frameW = Math.floor(spriteImg.naturalWidth / 4) || 117;
+      const frameH = Math.floor(spriteImg.naturalHeight / 4) || 210;
 
       ctx.imageSmoothingEnabled = false;
-      const rw = rp.width || 32;
-      const rh = rp.height || 52;
+      const rw = rp.width || (rp.isPet ? 34 : 32);
+      const rh = rp.height || (rp.isPet ? 34 : 52);
       if (rp.isSitting) {
         // Seated pose tucked comfortably on the chair/sofa cushion
         ctx.drawImage(
@@ -3786,15 +3792,16 @@ class MapEngine {
     const remoteVidEl = remoteCallActive ? this.getRemoteVideoElementForPeer(rp.id) : null;
     const drawRemoteCamBubble = !!(remoteCallActive && remoteVidEl && remoteVidEl.videoWidth > 0);
 
+    const hideNameBadge = !!(rp.hideName || rp.isPet || !rp.name);
     if (spawnEffect && spawnAlpha < 1.0) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, (spawnAlpha - 0.2) / 0.8);
       if (drawRemoteCamBubble) this.renderVideoBubble(ctx, rp, remoteVidEl, rp.name);
-      else this.renderNameBadge(ctx, rp, true, isSelected);
+      else if (!hideNameBadge) this.renderNameBadge(ctx, rp, true, isSelected);
       ctx.restore();
     } else {
       if (drawRemoteCamBubble) this.renderVideoBubble(ctx, rp, remoteVidEl, rp.name);
-      else this.renderNameBadge(ctx, rp, true, isSelected);
+      else if (!hideNameBadge) this.renderNameBadge(ctx, rp, true, isSelected);
     }
 
     // Floating indicator diamond above nametag when selected
