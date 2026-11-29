@@ -2507,7 +2507,7 @@ const ROOMS = [
 
             // --- Scattered Daisy Flowerbeds & Dense Grass Tufts (In the 2-tile grass margins) ---
             { name: 'outdoor_daisy_flowerbed', x: 18.0 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
-            { name: 'outdoor_daisy_flowerbed', x: 28.5 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
+            { name: 'outdoor_daisy_flowerbed', x: 26.2 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
             { name: 'outdoor_daisy_flowerbed', x: 42.0 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
             { name: 'outdoor_daisy_flowerbed', x: 66.0 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
             { name: 'outdoor_daisy_flowerbed', x: 81.0 * TILE, y: 3.8 * TILE, w: 36, h: 25 },
@@ -2733,13 +2733,18 @@ const ROOMS = [
           (window.__OUTDOOR_PROPS || []).forEach(p => {
             pushRect(p.x, p.y, p.x + (p.w / 16) * TILE, p.y + (p.h / 16) * TILE, 6);
           });
-          // 5) Wall-hugging benches & grass lawn benches so players can always walk straight up and sit
+          // 5) Wall-hugging benches & grass lawn bench pairs so players can always walk straight up and sit
           [
             { tx: 9.0, ty: 24.95 }, { tx: 26.5, ty: 24.95 }, { tx: 27.5, ty: 31.05 },
             { tx: 16.8, ty: 57.05 }, { tx: 32.8, ty: 57.05 }, { tx: 49.8, ty: 31.05 },
             { tx: 57.9, ty: 31.05 }, { tx: 45.8, ty: 50.95 }, { tx: 42.05, ty: 45.2 },
             { tx: 42.05, ty: 65.5 }, { tx: 73.05, ty: 55.6 }, { tx: 98.0, ty: 60.0 }
           ].forEach(b => pushRect(b.tx * TILE - 46, b.ty * TILE - 38, b.tx * TILE + 46, b.ty * TILE + 38, 6));
+          [
+            { tx: 6.8, ty: 4.6 }, { tx: 111.5, ty: 6.2 }, { tx: 8.5, ty: 88.0 }, { tx: 111.5, ty: 88.0 },
+            { tx: 31.5, ty: 4.2 }, { tx: 113.5, ty: 29.0 }, { tx: 113.5, ty: 73.5 },
+            { tx: 32.5, ty: 88.5 }, { tx: 46.5, ty: 84.5 }, { tx: 62.5, ty: 84.5 }, { tx: 94.5, ty: 88.5 }
+          ].forEach(p => pushRect(p.tx * TILE - 84, p.ty * TILE - 48, p.tx * TILE + 84, p.ty * TILE + 48, 8));
 
           const drawHFenceSeg = (x1, x2, y) => {
             const w = x2 - x1;
@@ -2843,7 +2848,7 @@ const ROOMS = [
               if (chosenRuns) {
                 chosenRuns.forEach(([x1, x2]) => {
                   drawHFenceSeg(x1, x2, chosenFy);
-                  fenceColliders.push({ minX: x1, maxX: x2, minY: chosenFy - 5, maxY: chosenFy + 6 });
+                  fenceColliders.push({ minX: x1 - 2, maxX: x2 + 2, minY: chosenFy - 11, maxY: chosenFy + 8 });
                 });
               }
             });
@@ -2866,7 +2871,7 @@ const ROOMS = [
               if (chosenRuns) {
                 chosenRuns.forEach(([y1, y2]) => {
                   drawVFenceSeg(chosenFx, y1, y2);
-                  fenceColliders.push({ minX: chosenFx - 5, maxX: chosenFx + 5, minY: y1, maxY: y2 });
+                  fenceColliders.push({ minX: chosenFx - 7, maxX: chosenFx + 7, minY: y1 - 2, maxY: y2 + 2 });
                 });
               }
             });

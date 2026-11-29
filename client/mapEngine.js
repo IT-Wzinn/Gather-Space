@@ -42,6 +42,18 @@ class MapEngine {
 
     // Seating & Park Benches System (All Rooms & Outdoor Streets)
     this.seatingSystem = window.SeatingSystem ? new window.SeatingSystem() : null;
+    if (this.seatingSystem && Array.isArray(this.seatingSystem.tables)) {
+      this.seatingSystem.tables.forEach(tbl => {
+        if (tbl.type === 'park_table_wood') {
+          this.collisionBoxes.push({
+            minX: tbl.x - 12,
+            maxX: tbl.x + 12,
+            minY: tbl.y - 11,
+            maxY: tbl.y + 11
+          });
+        }
+      });
+    }
 
     // Live Ambient Animations & Day/Sunset/Night Lighting
     this.ambientEffects = window.AmbientEffectsSystem
@@ -1331,166 +1343,84 @@ class MapEngine {
     // East Dyson Air Purifier & Crystal Credenza
     boxes.push({ minX: 101.50 * TILE, maxX: 103.20 * TILE, minY: 28.50 * TILE, maxY: 33 * TILE });
 
-    // 16. Outdoor Biophilic Trees Solid Collisions (Enlarged giant trees & wide open walkways)
-    const outdoorTreeCollisions = [
-      // Zone 1: North Perimeter (Campus Top Edge, Giant Trees)
-      { x: 15.0, y: 1.5, w: 70, h: 84 },
-      { x: 38.5, y: 1.2, w: 104, h: 76 },
-      { x: 63.0, y: 1.8, w: 70, h: 84 },
-      { x: 92.0, y: 1.2, w: 92, h: 70 },
-
-      // Zone 4: South Perimeter & Bottom Corners (Cherry Blossom Boulevard: y: 77..84)
-      { x: 5.0, y: 76.5, w: 104, h: 76 },
-      { x: 20.2, y: 76.5, w: 64, h: 48 },
-      { x: 84.0, y: 77.2, w: 92, h: 70 },
-      { x: 104.2, y: 77.2, w: 86, h: 86 },
-
-      // Zone 5: West & East Exterior Campus Walls (Grand Canopy Trees)
-      { x: 2.5, y: 13.0, w: 70, h: 84 },
-      { x: 2.2, y: 59.5, w: 60, h: 60 },
-      { x: 104.2, y: 11.5, w: 104, h: 76 },
-      { x: 104.2, y: 50.0, w: 70, h: 84 },
-
-      // Zone 6: Vertical Courtyards Hugging Room Walls
-      { x: 35.0, y: 12.5, w: 96, h: 72 },
-      { x: 66.2, y: 12.5, w: 60, h: 56 },
-
-      // Zone 7: Additional Cherry Blossom Trees (Areas 4 and Spawn)
-      { x: 2.2, y: 68.8, w: 68, h: 50 },
-      { x: 27.5, y: 76.5, w: 64, h: 48 },
-      { x: 45.5, y: 76.5, w: 70, h: 52 },
-      { x: 59.5, y: 76.5, w: 66, h: 52 }
-    ];
-
-    outdoorTreeCollisions.forEach(t => {
-      const tw = (t.w / 16) * TILE;
-      const th = (t.h / 16) * TILE;
-      // Solid collision box covering tree body:
-      // Solidly blocks player from walking through the tree from any direction
-      boxes.push({
-        minX: t.x * TILE + tw * 0.18,
-        maxX: t.x * TILE + tw * 0.82,
-        minY: t.y * TILE + th * 0.18,
-        maxY: t.y * TILE + th * 0.95
+    // 16 & 17. Outdoor Trees, Fountains, Pool, Lampposts, Stone Lanterns, & Flowerbeds
+    // Derived 1:1 from window.AMBIENT_PROPS (exported directly by scripts/build_master_map.js)
+    const amb = window.AMBIENT_PROPS;
+    if (amb) {
+      (amb.trees || []).forEach(t => {
+        boxes.push({
+          minX: t.x + t.w * 0.14,
+          maxX: t.x + t.w * 0.86,
+          minY: t.y + t.h * 0.22,
+          maxY: t.y + t.h * 0.94
+        });
       });
-    });
+      (amb.fountains || []).forEach(f => {
+        boxes.push({
+          minX: f.x + f.w * 0.08,
+          maxX: f.x + f.w * 0.92,
+          minY: f.y + f.h * 0.20,
+          maxY: f.y + f.h * 0.94
+        });
+      });
+      (amb.pools || []).forEach(p => {
+        boxes.push({
+          minX: p.x + p.w * 0.08,
+          maxX: p.x + p.w * 0.92,
+          minY: p.y + p.h * 0.10,
+          maxY: p.y + p.h * 0.93
+        });
+      });
+      (amb.lampposts || []).forEach(lp => {
+        boxes.push({
+          minX: lp.x + lp.w * 0.22,
+          maxX: lp.x + lp.w * 0.56,
+          minY: lp.y + lp.h * 0.66,
+          maxY: lp.y + lp.h * 0.98
+        });
+      });
+      (amb.stoneLanterns || []).forEach(sl => {
+        boxes.push({
+          minX: sl.x + sl.w * 0.14,
+          maxX: sl.x + sl.w * 0.86,
+          minY: sl.y + sl.h * 0.42,
+          maxY: sl.y + sl.h * 0.96
+        });
+      });
+      (amb.flowerbeds || []).forEach(fb => {
+        boxes.push({
+          minX: fb.x + fb.w * 0.10,
+          maxX: fb.x + fb.w * 0.90,
+          minY: fb.y + fb.h * 0.22,
+          maxY: fb.y + fb.h * 0.88
+        });
+      });
+    }
 
-    // 17. Outdoor Walkway Decorative Props Solid Collisions (Spacious, Strategic Placement)
-    const outdoorSolidProps = [
-      // Enlarged Water Features (Grand Fountains & Leisure Swimming Pool):
-      { type: 'fountain', x: 49.4, y: 1.8, w: 96, h: 62 },
-      { type: 'fountain', x: 12.8, y: 71.5, w: 96, h: 62 },
-      { type: 'pool', x: 84.5, y: 71.5, w: 76, h: 71 },
-      { type: 'fountain', x: 23.0, y: 2.0, w: 60, h: 60 },
-      { type: 'fountain', x: 32.0, y: 71.5, w: 60, h: 60 },
-      { type: 'fountain', x: 3.2, y: 35.5, w: 42, h: 40 },
-      { type: 'fountain', x: 81.5, y: 2.0, w: 54, h: 50 },
-      { type: 'fountain', x: 84.0, y: 20.6, w: 42, h: 44 },
-      { type: 'fountain', x: 64.0, y: 43.5, w: 42, h: 44 },
-
-      // Street Lampposts (slender wooden pole base):
-      { type: 'lamppost', x: 41.8, y: 24.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 66.4, y: 24.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 41.8, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 66.4, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 41.8, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 66.4, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 41.8, y: 56.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 66.4, y: 56.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 45.2, y: 70.4, w: 26, h: 40 },
-      { type: 'lamppost', x: 56.8, y: 70.4, w: 26, h: 40 },
-
-      // Room Outer-Corner Park Lampposts:
-      { type: 'lamppost', x: 5.8, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 35.4, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 5.8, y: 24.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 34.4, y: 24.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 5.8, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 18.2, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 5.8, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 18.2, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 19.8, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 35.4, y: 30.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 19.8, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 34.4, y: 50.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 5.8, y: 56.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 35.4, y: 56.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 5.8, y: 74.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 35.4, y: 74.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 45.4, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 67.4, y: 6.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 41.8, y: 76.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 66.4, y: 76.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 85.8, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 18.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 91.1, y: 5.62, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 5.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 18.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 25.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 85.8, y: 25.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 40.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 85.8, y: 40.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 92.8, y: 25.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 25.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 91.2, y: 40.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 40.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 44.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 44.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 59.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 59.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 60.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 60.20, w: 16, h: 27 },
-      { type: 'lamppost', x: 72.8, y: 77.15, w: 16, h: 27 },
-      { type: 'lamppost', x: 104.4, y: 75.20, w: 16, h: 27 },
-
-      // Ancient Stone Pillars & Pedestals:
+    // Ancient Stone Pillars & Pedestals:
+    const outdoorPillars = [
       { type: 'pillar', x: 23.5, y: 47.8, w: 16, h: 41 },
       { type: 'pillar', x: 32.5, y: 47.8, w: 16, h: 41 },
       { type: 'pillar', x: 19.5, y: 40.5, w: 16, h: 41 },
       { type: 'pedestal', x: 19.2, y: 42.5, w: 20, h: 13 },
       { type: 'pillar', x: 19.5, y: 44.5, w: 16, h: 31 }
     ];
-
-    outdoorSolidProps.forEach(p => {
+    outdoorPillars.forEach(p => {
       const tw = (p.w / 16) * TILE;
       const th = (p.h / 16) * TILE;
-      if (p.type === 'lamppost') {
-        boxes.push({
-          minX: p.x * TILE + tw * 0.32,
-          maxX: p.x * TILE + tw * 0.44,
-          minY: p.y * TILE + th * 0.78,
-          maxY: p.y * TILE + th * 0.98
-        });
-      } else if (p.type === 'pillar') {
+      if (p.type === 'pillar') {
         boxes.push({
           minX: p.x * TILE + tw * 0.15,
           maxX: p.x * TILE + tw * 0.85,
           minY: p.y * TILE + th * 0.72,
           maxY: p.y * TILE + th * 0.98
         });
-      } else if (p.type === 'pedestal') {
+      } else {
         boxes.push({
           minX: p.x * TILE + tw * 0.10,
           maxX: p.x * TILE + tw * 0.90,
           minY: p.y * TILE + th * 0.40,
           maxY: p.y * TILE + th * 0.98
-        });
-      } else if (p.type === 'fountain') {
-        // Solid stone basin/rim collider
-        boxes.push({
-          minX: p.x * TILE + tw * 0.14,
-          maxX: p.x * TILE + tw * 0.86,
-          minY: p.y * TILE + th * 0.32,
-          maxY: p.y * TILE + th * 0.95
-        });
-      } else if (p.type === 'pool') {
-        // Swimming pool water basin & coping rim
-        boxes.push({
-          minX: p.x * TILE + tw * 0.10,
-          maxX: p.x * TILE + tw * 0.90,
-          minY: p.y * TILE + th * 0.12,
-          maxY: p.y * TILE + th * 0.92
         });
       }
     });
@@ -1607,7 +1537,7 @@ class MapEngine {
   isLineClear(x1, y1, x2, y2) {
     const dist = Math.hypot(x2 - x1, y2 - y1);
     if (dist === 0) return !this.checkCollision(x1, y1);
-    const steps = Math.ceil(dist / 14);
+    const steps = Math.ceil(dist / 6);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const px = x1 + (x2 - x1) * t;
