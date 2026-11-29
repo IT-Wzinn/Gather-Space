@@ -62,6 +62,19 @@ const DOG_SPRITES = [
   { characterId: 'dog_10', sprite: 'assets/dogs/dog_10_pomeranian.png' }
 ];
 
+const CAT_SPRITES = [
+  { characterId: 'cat_1', sprite: 'assets/cats/cat_01_tabby_orange.png' },
+  { characterId: 'cat_2', sprite: 'assets/cats/cat_02_calico.png' },
+  { characterId: 'cat_3', sprite: 'assets/cats/cat_03_tuxedo.png' },
+  { characterId: 'cat_4', sprite: 'assets/cats/cat_04_siamese.png' },
+  { characterId: 'cat_5', sprite: 'assets/cats/cat_05_british_blue.png' },
+  { characterId: 'cat_6', sprite: 'assets/cats/cat_06_white_persian.png' },
+  { characterId: 'cat_7', sprite: 'assets/cats/cat_07_grey_tabby.png' },
+  { characterId: 'cat_8', sprite: 'assets/cats/cat_08_black.png' },
+  { characterId: 'cat_9', sprite: 'assets/cats/cat_09_cream_fold.png' },
+  { characterId: 'cat_10', sprite: 'assets/cats/cat_10_ragdoll.png' }
+];
+
 function shuffleArray(list) {
   const arr = list.slice();
   for (let i = arr.length - 1; i > 0; i--) {
@@ -333,9 +346,53 @@ class NpcManager {
       });
     });
 
+    // 6. 15 Unnamed Roaming Cat NPCs cycling across all 10 breeds, weaving briskly around campus (outside Room #2)
+    const catRoutes = [
+      { speed: 6.7, pts: [{ x: 46, y: 63 }, { x: 63, y: 63 }, { x: 63, y: 76 }, { x: 46, y: 76 }] },
+      { speed: 7.4, pts: [{ x: 68, y: 52 }, { x: 41, y: 52 }, { x: 41, y: 29 }, { x: 68, y: 29 }] },
+      { speed: 6.9, pts: [{ x: 10, y: 26 }, { x: 36, y: 26 }, { x: 36, y: 52 }, { x: 10, y: 52 }] },
+      { speed: 7.8, pts: [{ x: 72, y: 25 }, { x: 104, y: 25 }, { x: 104, y: 54 }, { x: 72, y: 54 }] },
+      { speed: 7.2, pts: [{ x: 18, y: 6 }, { x: 64, y: 6 }, { x: 64, y: 24 }, { x: 18, y: 24 }] },
+      { speed: 7.6, pts: [{ x: 74, y: 7 }, { x: 103, y: 7 }, { x: 103, y: 22 }, { x: 74, y: 22 }] },
+      { speed: 6.5, pts: [{ x: 12, y: 83 }, { x: 52, y: 83 }, { x: 92, y: 83 }, { x: 52, y: 83 }] },
+      { speed: 7.3, pts: [{ x: 6, y: 16 }, { x: 6, y: 46 }, { x: 6, y: 78 }, { x: 6, y: 46 }] },
+      { speed: 7.5, pts: [{ x: 109, y: 16 }, { x: 109, y: 48 }, { x: 109, y: 78 }, { x: 109, y: 48 }] },
+      { speed: 7.0, pts: [{ x: 41, y: 56 }, { x: 68, y: 56 }, { x: 68, y: 80 }, { x: 41, y: 80 }] },
+      { speed: 7.9, pts: [{ x: 26, y: 27 }, { x: 54, y: 27 }, { x: 54, y: 8 }, { x: 54, y: 27 }] },
+      { speed: 6.8, pts: [{ x: 86, y: 24 }, { x: 86, y: 56 }, { x: 72, y: 56 }, { x: 72, y: 24 }] },
+      { speed: 7.1, pts: [{ x: 18, y: 56 }, { x: 37, y: 56 }, { x: 37, y: 80 }, { x: 18, y: 80 }] },
+      { speed: 7.7, pts: [{ x: 42, y: 26 }, { x: 67, y: 26 }, { x: 67, y: 52 }, { x: 42, y: 52 }] },
+      { speed: 6.6, pts: [{ x: 48, y: 65 }, { x: 60, y: 65 }, { x: 54, y: 72 }, { x: 48, y: 65 }] }
+    ];
+
+    catRoutes.forEach((cfg, catIdx) => {
+      const startPt = cfg.pts[0];
+      const catSprite = CAT_SPRITES[catIdx % CAT_SPRITES.length];
+      const cat = addNpc({
+        x: startPt.x * TILE,
+        y: startPt.y * TILE,
+        direction: 'left',
+        isMoving: true,
+        isSitting: false,
+        currentRoom: null,
+        isPet: true,
+        hideName: true,
+        customSprite: catSprite,
+        idOverride: `cat_npc_${catIdx + 1}`
+      });
+      this.walkers.push({
+        npc: cat,
+        route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
+        wpIdx: 1,
+        speed: cfg.speed,
+        pauseUntil: 0,
+        pauseChance: 0.2
+      });
+    });
+
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.tickTimer = setInterval(() => this.tick(io, worldState), 90);
-    console.log(`[NPC] Initialized 90 human NPCs + ${dogRoutes.length} roaming unnamed dog NPCs (0 inside Room #2 central_lounge).`);
+    console.log(`[NPC] Initialized 90 human NPCs + ${dogRoutes.length} dog NPCs + ${catRoutes.length} cat NPCs (0 inside Room #2 central_lounge).`);
   }
 
   tick(io, worldState) {
