@@ -136,8 +136,245 @@ html, body {
 .user-email {
   font-size: 14px;
   color: #1f2937;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: -0.01em;
+}
+
+.auth-logged-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-logged-out.hidden,
+.user-profile.hidden {
+  display: none !important;
+}
+
+.auth-label-hint {
+  font-size: 13px;
+  color: #4b5563;
+  font-weight: 500;
+}
+
+.auth-provider-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.auth-provider-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+  background: #f9fafb;
+}
+
+.auth-github-btn {
+  background: #111827;
+  color: #ffffff;
+  border-color: #111827;
+}
+
+.auth-github-btn:hover {
+  background: #1f2937;
+}
+
+.avatar-circle {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.header-avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.header-avatar-img.hidden {
+  display: none;
+}
+
+.header-user-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auth-provider-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.auth-provider-tag.github {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.auth-logout-btn {
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.auth-logout-btn:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+/* OAuth Login Modal */
+.oauth-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.oauth-modal.hidden {
+  display: none !important;
+}
+
+.oauth-modal-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(4px);
+}
+
+.oauth-modal-card {
+  position: relative;
+  z-index: 2;
+  width: min(400px, calc(100vw - 32px));
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 22px 24px 24px;
+  box-shadow: 0 22px 50px rgba(15, 23, 42, 0.25);
+}
+
+.oauth-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.oauth-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.oauth-brand-pill.github {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.oauth-close-btn {
+  background: transparent;
+  border: none;
+  font-size: 22px;
+  color: #6b7280;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.oauth-modal-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: #111827;
+  margin: 0 0 4px;
+}
+
+.oauth-modal-sub {
+  font-size: 13px;
+  color: #6b7280;
+  margin: 0 0 16px;
+}
+
+.oauth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oauth-field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.oauth-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1.2px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+}
+
+.oauth-input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+}
+
+.oauth-error {
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.oauth-error.hidden {
+  display: none;
+}
+
+.oauth-submit-btn {
+  margin-top: 8px;
+  height: 40px;
+  border: none;
+  border-radius: 8px;
+  background: #4338ca;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.oauth-submit-btn:hover {
+  background: #3730a3;
 }
 
 .main-container {

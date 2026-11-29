@@ -13,9 +13,11 @@ const registerChatHandlers = require('./handlers/chatHandler');
 const registerRoomHandlers = require('./handlers/roomHandler');
 const registerSignalHandlers = require('./handlers/signalHandler');
 const registerWhiteboardHandlers = require('./handlers/whiteboardHandler');
+const registerAuthRoutes = require('./handlers/authHandler');
 const npcManager = require('./npcManager');
 
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 
 // Configure Socket.io with CORS & Heartbeat Ping/Pong 5s
@@ -63,6 +65,9 @@ app.get('/api/rooms', (req, res) => {
     rooms: db.getRooms()
   });
 });
+
+// OAuth 2.0 & Signed Session Auth routes (Google / GitHub)
+registerAuthRoutes(app);
 
 // Fallback to index.html for SPA-like navigation
 app.get('*', (req, res) => {
