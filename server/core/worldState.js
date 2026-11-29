@@ -84,6 +84,7 @@ class WorldState {
       currentRoom: data.currentRoom || 'reception',
       isCallLocked: false,
       callLockedWith: null,
+      lockedWithIds: [],
       isCameraOn: !!data.isCameraOn,
       joinedAt: Date.now()
     };

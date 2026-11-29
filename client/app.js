@@ -150,6 +150,9 @@ if (typeof io !== 'undefined') {
 
   // Proximity & group video call synchronization across participants
   socket.on('PROXIMITY_START', ({ senderPeerId, senderPlayer }) => {
+    if (typeof window.isPeerAllowedInCall === 'function' && !window.isPeerAllowedInCall(senderPlayer || senderPeerId)) {
+      return;
+    }
     if (window.remoteLeftCallPeers && senderPeerId) {
       window.remoteLeftCallPeers.delete(senderPeerId);
     }
@@ -167,6 +170,9 @@ if (typeof io !== 'undefined') {
     }
     if (!peer) {
       peer = { id: senderPeerId, name: 'Đồng nghiệp' };
+    }
+    if (typeof window.isPeerAllowedInCall === 'function' && !window.isPeerAllowedInCall(peer)) {
+      return;
     }
     showProximityVideoBar(peer, false);
   });
@@ -209,34 +215,70 @@ if (typeof io !== 'undefined') {
   });
 
   // Khóa/mở khóa cuộc trò chuyện từ người cùng gọi
-  socket.on('CONVERSATION_LOCK_UPDATED', ({ isLocked, byPeerId }) => {
+  socket.on('CONVERSATION_LOCK_UPDATED', ({ isLocked, lockedWithIds, byPeerId, byName }) => {
+    const myId = socket ? socket.id : null;
+    window.lockedCallMemberIds = new Set();
+    if (isLocked && Array.isArray(lockedWithIds)) {
+      lockedWithIds.forEach(id => { if (id && id !== myId) window.lockedCallMemberIds.add(id); });
+    }
     updateCallLockUI(isLocked);
-    const peerName = (window.activeProximityPeer && window.activeProximityPeer.name) || 'Đồng nghiệp';
+    const peerObj = byPeerId && window.mapEngineInstance?.remotePlayers?.get(byPeerId);
+    const peerName = byName || (peerObj && peerObj.name) || (window.activeProximityPeer && window.activeProximityPeer.name) || 'Đồng nghiệp';
     const msg = isLocked
       ? `🔒 ${peerName} đã khóa cuộc trò chuyện này (Private).`
       : `🔓 ${peerName} đã mở khóa cuộc trò chuyện.`;
     showRoomBannerToast(msg);
   });
 
-  // Đồng bộ trạng thái khóa cuộc gọi của tất cả người chơi
-  socket.on('PLAYER_LOCK_STATE_CHANGED', ({ userId1, userId2, isLocked }) => {
-    if (window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
-      const p1 = window.mapEngineInstance.remotePlayers.get(userId1);
-      if (p1) {
-        p1.isCallLocked = isLocked;
-        p1.callLockedWith = isLocked ? userId2 : null;
+  // Đồng bộ trạng thái khóa cuộc gọi của tất cả người chơi (hỗ trợ cả 2 người lẫn nhóm)
+  socket.on('PLAYER_LOCK_STATE_CHANGED', (payload) => {
+    if (!payload) return;
+    const { userId1, userId2, memberIds, isLocked, lockMap } = payload;
+    const applyState = (id, state) => {
+      if (!id) return;
+      if (window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
+        const rp = window.mapEngineInstance.remotePlayers.get(id);
+        if (rp) {
+          rp.isCallLocked = !!state.isCallLocked;
+          rp.lockedWithIds = Array.isArray(state.lockedWithIds) ? state.lockedWithIds : [];
+          rp.callLockedWith = state.callLockedWith || null;
+        }
       }
-      const p2 = window.mapEngineInstance.remotePlayers.get(userId2);
-      if (p2) {
-        p2.isCallLocked = isLocked;
-        p2.callLockedWith = isLocked ? userId1 : null;
+      if (onlineRemotePlayers && Array.isArray(onlineRemotePlayers)) {
+        const op = onlineRemotePlayers.find(x => x && x.id === id);
+        if (op) {
+          op.isCallLocked = !!state.isCallLocked;
+          op.lockedWithIds = Array.isArray(state.lockedWithIds) ? state.lockedWithIds : [];
+          op.callLockedWith = state.callLockedWith || null;
+        }
       }
+      if (window.activeProximityPeer && window.activeProximityPeer.id === id) {
+        window.activeProximityPeer.isCallLocked = !!state.isCallLocked;
+        window.activeProximityPeer.lockedWithIds = Array.isArray(state.lockedWithIds) ? state.lockedWithIds : [];
+        window.activeProximityPeer.callLockedWith = state.callLockedWith || null;
+      }
+      if (window.activeCallPeers && window.activeCallPeers.has(id)) {
+        const ap = window.activeCallPeers.get(id);
+        ap.isCallLocked = !!state.isCallLocked;
+        ap.lockedWithIds = Array.isArray(state.lockedWithIds) ? state.lockedWithIds : [];
+        ap.callLockedWith = state.callLockedWith || null;
+      }
+    };
+
+    if (lockMap && typeof lockMap === 'object') {
+      Object.entries(lockMap).forEach(([id, state]) => applyState(id, state));
+    } else if (Array.isArray(memberIds) && memberIds.length > 0) {
+      memberIds.forEach(id => {
+        const others = isLocked ? memberIds.filter(x => x !== id) : [];
+        applyState(id, { isCallLocked: !!isLocked, lockedWithIds: others, callLockedWith: others[0] || null });
+      });
+    } else {
+      applyState(userId1, { isCallLocked: !!isLocked, lockedWithIds: isLocked && userId2 ? [userId2] : [], callLockedWith: isLocked ? userId2 : null });
+      applyState(userId2, { isCallLocked: !!isLocked, lockedWithIds: isLocked && userId1 ? [userId1] : [], callLockedWith: isLocked ? userId1 : null });
     }
-    if (window.activeProximityPeer) {
-      if (window.activeProximityPeer.id === userId1 || window.activeProximityPeer.id === userId2) {
-        window.activeProximityPeer.isCallLocked = isLocked;
-        window.activeProximityPeer.callLockedWith = isLocked ? (window.activeProximityPeer.id === userId1 ? userId2 : userId1) : null;
-      }
+
+    if (window.mapEngineInstance && typeof window.mapEngineInstance.evaluateGroupCalls === 'function') {
+      window.mapEngineInstance.evaluateGroupCalls();
     }
   });
 
@@ -392,6 +434,27 @@ function removeRemoteVideoTile(peerId) {
 // Spatial Proximity Video Call Bar (Gather Town style)
 window.activeProximityPeer = null;
 window.isConversationLocked = false;
+window.lockedCallMemberIds = new Set();
+
+function isPeerAllowedInCall(peerOrId) {
+  const peerId = typeof peerOrId === 'string' ? peerOrId : (peerOrId && peerOrId.id);
+  if (!peerId) return false;
+  const myId = socket ? socket.id : null;
+  if (window.isConversationLocked) {
+    if (!window.lockedCallMemberIds || !window.lockedCallMemberIds.has(peerId)) {
+      return false;
+    }
+  }
+  const rp = (window.mapEngineInstance && window.mapEngineInstance.remotePlayers && window.mapEngineInstance.remotePlayers.get(peerId))
+    || (typeof peerOrId === 'object' ? peerOrId : null);
+  if (rp && rp.isCallLocked) {
+    const allowedByList = Array.isArray(rp.lockedWithIds) && rp.lockedWithIds.includes(myId);
+    const allowedByLegacy = !!(rp.callLockedWith && myId && rp.callLockedWith === myId);
+    if (!allowedByList && !allowedByLegacy) return false;
+  }
+  return true;
+}
+window.isPeerAllowedInCall = isPeerAllowedInCall;
 
 function updateCallLockUI(isLocked) {
   window.isConversationLocked = !!isLocked;
@@ -423,18 +486,28 @@ function updateCallLockUI(isLocked) {
 }
 
 function toggleConversationLock() {
-  if (!window.activeProximityPeer || !window.activeProximityPeer.id) return;
+  const activeIds = window.activeCallPeers && window.activeCallPeers.size > 0
+    ? Array.from(window.activeCallPeers.keys()).filter(Boolean)
+    : (window.activeProximityPeer && window.activeProximityPeer.id ? [window.activeProximityPeer.id] : []);
+  if (activeIds.length === 0) return;
+
   const newLockState = !window.isConversationLocked;
+  if (newLockState) {
+    window.lockedCallMemberIds = new Set(activeIds);
+  } else {
+    window.lockedCallMemberIds = new Set();
+  }
   updateCallLockUI(newLockState);
 
   if (socket && socket.connected) {
     socket.emit('CONVERSATION_LOCK_TOGGLE', {
-      peerId: window.activeProximityPeer.id,
+      peerIds: activeIds,
+      peerId: activeIds[0],
       isLocked: newLockState
     });
   }
 
-  const msg = newLockState 
+  const msg = newLockState
     ? '🔒 Bạn đã khóa cuộc trò chuyện này. Người khác sẽ không thể tham gia.'
     : '🔓 Bạn đã mở khóa cuộc trò chuyện.';
   showRoomBannerToast(msg);
@@ -683,8 +756,11 @@ function renderGroupCallVideoCards() {
 
 function showProximityVideoBar(peer, notifyPeer = true) {
   if (!peer || peer.isNpc) return;
-  if (peer.isCallLocked && peer.callLockedWith && socket && socket.id && peer.callLockedWith !== socket.id) {
-    showRoomBannerToast(`🔒 Cuộc trò chuyện của ${peer.name || 'người này'} đang được khóa riêng tư.`);
+  if (!isPeerAllowedInCall(peer)) {
+    const peerName = peer.name || 'người này';
+    showRoomBannerToast(window.isConversationLocked
+      ? '🔒 Cuộc trò chuyện của bạn đang được khóa riêng tư.'
+      : `🔒 Cuộc trò chuyện của ${peerName} đang được khóa riêng tư.`);
     return;
   }
   const bar = document.getElementById('proximityVideoBar');
@@ -894,6 +970,7 @@ function hideProximityVideoBar(notifyPeer = true) {
   }
   if (window.activeCallPeers) window.activeCallPeers.clear();
   window.activeProximityPeer = null;
+  if (window.lockedCallMemberIds) window.lockedCallMemberIds.clear();
   if (window.isConversationLocked) {
     window.isConversationLocked = false;
     updateCallLockUI(false);
@@ -2167,8 +2244,7 @@ function updateOnlineRoster() {
         e.stopPropagation();
         const startGoto = () => {
           if (window.mapEngineInstance) {
-            window.mapEngineInstance.setSelectedPlayer(p);
-            window.mapEngineInstance.navigateToPlayer(p);
+            if (!window.mapEngineInstance.navigateToPlayer(p)) return;
             closeUserProfileCard(false);
             showRoomBannerToast(`📍 Đang đi tới chỗ ${pName}...`);
           }
@@ -2510,13 +2586,12 @@ function setupUserProfileCard() {
       e.stopPropagation();
       if (!currentProfileTarget) return;
       const targetName = currentProfileTarget.name || 'Đồng nghiệp';
-      if (currentProfileTarget.isCallLocked && currentProfileTarget.callLockedWith && socket && socket.id && currentProfileTarget.callLockedWith !== socket.id) {
+      if (!isPeerAllowedInCall(currentProfileTarget)) {
         showRoomBannerToast(`🔒 Cuộc trò chuyện của ${targetName} đang được khóa riêng tư.`);
         return;
       }
       if (window.mapEngineInstance) {
-        window.mapEngineInstance.setSelectedPlayer(currentProfileTarget);
-        window.mapEngineInstance.navigateToPlayer(currentProfileTarget);
+        if (!window.mapEngineInstance.navigateToPlayer(currentProfileTarget)) return;
         closeUserProfileCard();
         showRoomBannerToast(`📍 Đang đi tới chỗ ${targetName}...`);
       }
@@ -2529,13 +2604,12 @@ function setupUserProfileCard() {
       e.stopPropagation();
       if (!currentProfileTarget) return;
       const targetName = currentProfileTarget.name || 'Đồng nghiệp';
-      if (currentProfileTarget.isCallLocked && currentProfileTarget.callLockedWith && socket && socket.id && currentProfileTarget.callLockedWith !== socket.id) {
+      if (!isPeerAllowedInCall(currentProfileTarget)) {
         showRoomBannerToast(`🔒 Cuộc trò chuyện của ${targetName} đang được khóa riêng tư.`);
         return;
       }
       if (window.mapEngineInstance) {
-        window.mapEngineInstance.setSelectedPlayer(currentProfileTarget);
-        window.mapEngineInstance.navigateToPlayer(currentProfileTarget);
+        if (!window.mapEngineInstance.navigateToPlayer(currentProfileTarget)) return;
         closeUserProfileCard();
         showRoomBannerToast(`📹 Bắt đầu cuộc gọi video với ${targetName}...`);
       }
@@ -3747,9 +3821,12 @@ function setupChatMessaging() {
   const navigateBackToPeer = (toastPrefix) => {
     const target = activeChatThread.user;
     if (!target || !window.mapEngineInstance) return;
+    if (!isPeerAllowedInCall(target)) {
+      showRoomBannerToast(`🔒 Cuộc trò chuyện của ${target.name || 'Đồng nghiệp'} đang được khóa riêng tư.`);
+      return;
+    }
     switchView('office');
-    window.mapEngineInstance.setSelectedPlayer(target);
-    window.mapEngineInstance.navigateToPlayer(target);
+    if (!window.mapEngineInstance.navigateToPlayer(target)) return;
     showRoomBannerToast(`${toastPrefix} ${target.name || 'Đồng nghiệp'}...`);
   };
   if (hdGoto) hdGoto.addEventListener('click', () => navigateBackToPeer('📍 Đang đi tới chỗ'));

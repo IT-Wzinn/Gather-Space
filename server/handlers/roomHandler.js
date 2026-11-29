@@ -1,5 +1,6 @@
 // server/handlers/roomHandler.js
 // Quản lý Phân nhóm Room (Application-Layer Multicast) và trạng thái thảm họp
+const signalHandler = require('./signalHandler');
 
 function registerRoomHandlers(io, socket, worldState) {
   /**
@@ -31,23 +32,35 @@ function registerRoomHandlers(io, socket, worldState) {
 
     console.log(`[Network:Room] 🚪 "${player ? player.name : socket.id}" joined ${roomChannel} ("${payload.roomName || roomId}")`);
 
-    // Lấy danh sách các peer (người thật) đang có mặt trong phòng này
-    const existingPeers = worldState.getAllPlayers().filter(
+    // Lấy danh sách các peer (người thật) đang có mặt trong phòng này và không bị khóa cuộc gọi
+    const roomHumanPeers = worldState.getAllPlayers().filter(
       p => p.currentRoom === roomId && p.id !== socket.id && !p.isNpc
     );
+    const isBlocked = typeof signalHandler.isPairBlockedByLock === 'function'
+      ? signalHandler.isPairBlockedByLock
+      : () => false;
+    const existingPeers = roomHumanPeers.filter(p => !isBlocked(worldState, socket.id, p.id));
 
-    // 1. Phản hồi cho chính người mới danh sách các peer hiện tại trong phòng
+    if (roomHumanPeers.length > 0 && existingPeers.length < roomHumanPeers.length) {
+      socket.emit('PROXIMITY_LOCKED_NOTICE', {
+        message: '🔒 Cuộc họp trong phòng này đang được khóa riêng tư.'
+      });
+    }
+
+    // 1. Phản hồi cho chính người mới danh sách các peer được phép kết nối trong phòng
     socket.emit('ROOM_MEMBERS', {
       roomId: roomId,
       roomName: payload.roomName || roomId,
       peers: existingPeers
     });
 
-    // 2. Multicast báo cho các thành viên cũ trong phòng biết có người mới bước vào
-    socket.to(roomChannel).emit('ROOM_PEER_JOINED', {
-      peerId: socket.id,
-      player: player || { id: socket.id, name: 'Anonymous' },
-      roomId: roomId
+    // 2. Multicast chỉ báo cho các thành viên không bị chặn bởi khóa biết có người mới bước vào
+    existingPeers.forEach(p => {
+      io.to(p.id).emit('ROOM_PEER_JOINED', {
+        peerId: socket.id,
+        player: player || { id: socket.id, name: 'Anonymous' },
+        roomId: roomId
+      });
     });
   });
 

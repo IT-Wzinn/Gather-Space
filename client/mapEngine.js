@@ -280,6 +280,7 @@ class MapEngine {
       currentRoom: p.currentRoom || null,
       isCallLocked: !!p.isCallLocked,
       callLockedWith: p.callLockedWith || null,
+      lockedWithIds: Array.isArray(p.lockedWithIds) ? p.lockedWithIds : [],
       isCameraOn: !!p.isCameraOn,
       isNpc: !!p.isNpc,
       frameIndex: 0,
@@ -307,8 +308,9 @@ class MapEngine {
       if (typeof data.isSitting === 'boolean') rp.isSitting = data.isSitting;
       if (data.seatId !== undefined) rp.seatId = data.seatId;
       if (data.currentRoom !== undefined) rp.currentRoom = data.currentRoom;
-      if (data.isCallLocked !== undefined) rp.isCallLocked = data.isCallLocked;
+      if (data.isCallLocked !== undefined) rp.isCallLocked = !!data.isCallLocked;
       if (data.callLockedWith !== undefined) rp.callLockedWith = data.callLockedWith;
+      if (Array.isArray(data.lockedWithIds)) rp.lockedWithIds = data.lockedWithIds;
       if (data.isCameraOn !== undefined) rp.isCameraOn = !!data.isCameraOn;
 
       // Immediately sync group/seated calls even if tab rAF is throttled in background
@@ -1765,17 +1767,17 @@ class MapEngine {
   }
 
   navigateToPlayer(targetPlayer) {
-    if (!targetPlayer) return;
+    if (!targetPlayer) return false;
     // Resolve freshest live coordinates if remotePlayers already updated position
     const livePlayer = (targetPlayer.id && this.remotePlayers && this.remotePlayers.get(targetPlayer.id)) || targetPlayer;
-    if (this.player.isSitting) this.standUp(false);
-    this.pendingSeat = null;
-    if (livePlayer.isCallLocked && livePlayer.callLockedWith && (!window.socket || livePlayer.callLockedWith !== window.socket.id)) {
+    if (typeof window.isPeerAllowedInCall === 'function' && !window.isPeerAllowedInCall(livePlayer)) {
       if (typeof window.showRoomBannerToast === 'function') {
         window.showRoomBannerToast(`🔒 Cuộc trò chuyện của ${livePlayer.name || 'người này'} đang được khóa riêng tư.`);
       }
-      return;
+      return false;
     }
+    if (this.player.isSitting) this.standUp(false);
+    this.pendingSeat = null;
     window.dismissedProximityPeerId = null;
     if (window.dismissedProximityPeerIds && livePlayer.id) {
       window.dismissedProximityPeerIds.delete(livePlayer.id);
@@ -1795,9 +1797,10 @@ class MapEngine {
       if (typeof window.showProximityVideoBar === 'function') {
         window.showProximityVideoBar(livePlayer);
       }
-      return;
+      return true;
     }
     this.setTargetDestination(pos.x, pos.y, true, true);
+    return true;
   }
 
   getRoomAtPosition(worldX, worldY) {
@@ -1841,9 +1844,10 @@ class MapEngine {
     const localInRoom2 = !!(myRoom && myRoom.id === 'central_lounge');
     const eligiblePeers = [];
 
+    if (!this._lockedNoticeShownIds) this._lockedNoticeShownIds = new Set();
+
     for (const rp of this.remotePlayers.values()) {
       if (rp.isNpc) continue;
-      if (rp.isCallLocked && rp.callLockedWith && rp.callLockedWith !== myId) continue;
 
       const dist = Math.hypot(this.player.x - rp.x, this.player.y - rp.y);
       const rpRoom = this.getRoomAtPosition(rp.x, rp.y);
@@ -1856,6 +1860,21 @@ class MapEngine {
       const stillInLeaveRange = wasActivePeer && dist <= PROXIMITY_LEAVE_DIST;
 
       const qualifies = bothInRoom2 || bothSeatedSameGroup || stillInLeaveRange;
+      const allowedByLock = typeof window.isPeerAllowedInCall === 'function'
+        ? window.isPeerAllowedInCall(rp)
+        : !(rp.isCallLocked && rp.callLockedWith && rp.callLockedWith !== myId);
+
+      if (!allowedByLock) {
+        if ((bothInRoom2 || bothSeatedSameGroup || dist <= SEATED_CALL_DIST) && !this._lockedNoticeShownIds.has(rp.id)) {
+          this._lockedNoticeShownIds.add(rp.id);
+          if (typeof window.showRoomBannerToast === 'function' && rp.isCallLocked) {
+            window.showRoomBannerToast(`🔒 Cuộc trò chuyện của ${rp.name || 'nhóm này'} đang được khóa riêng tư.`);
+          }
+        }
+        continue;
+      } else {
+        this._lockedNoticeShownIds.delete(rp.id);
+      }
       const isDismissed = (window.dismissedProximityPeerIds && window.dismissedProximityPeerIds.has(rp.id))
         || (window.remoteLeftCallPeers && window.remoteLeftCallPeers.has(rp.id))
         || window.dismissedProximityPeerId === rp.id;

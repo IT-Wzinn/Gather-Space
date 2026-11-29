@@ -114,21 +114,12 @@ io.on('connection', (socket) => {
 
   // 5. Quản lý sự kiện chủ động rời phòng (PLAYER_LEAVE)
   socket.on('PLAYER_LEAVE', () => {
+    if (typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
+      registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
+    }
     const removed = worldState.removePlayer(socket.id);
     if (removed) {
       console.log(`[Network] Player explicitly left: "${removed.name}" (${socket.id})`);
-      if (removed.callLockedWith) {
-        const partner = worldState.getPlayer(removed.callLockedWith);
-        if (partner) {
-          partner.isCallLocked = false;
-          partner.callLockedWith = null;
-        }
-        io.emit('PLAYER_LOCK_STATE_CHANGED', {
-          userId1: socket.id,
-          userId2: removed.callLockedWith,
-          isLocked: false
-        });
-      }
       if (removed.currentRoom) {
         socket.to(`room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
           peerId: socket.id,
@@ -142,21 +133,12 @@ io.on('connection', (socket) => {
   // 6. Quản lý sự kiện ngắt kết nối đột ngột / Heartbeat Timeout
   socket.on('disconnect', (reason) => {
     console.log(`[Network] Client disconnected: ${socket.id} (Reason: ${reason})`);
+    if (typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
+      registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
+    }
     const removed = worldState.removePlayer(socket.id);
     if (removed) {
       console.log(`[Network] Cleaned up player "${removed.name}" from World State on disconnect`);
-      if (removed.callLockedWith) {
-        const partner = worldState.getPlayer(removed.callLockedWith);
-        if (partner) {
-          partner.isCallLocked = false;
-          partner.callLockedWith = null;
-        }
-        io.emit('PLAYER_LOCK_STATE_CHANGED', {
-          userId1: socket.id,
-          userId2: removed.callLockedWith,
-          isLocked: false
-        });
-      }
       if (removed.currentRoom) {
         socket.to(`room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
           peerId: socket.id,
