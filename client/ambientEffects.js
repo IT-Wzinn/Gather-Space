@@ -138,6 +138,103 @@ class AmbientEffectsSystem {
       cooldown: 4.0,
       active: true
     };
+
+    // 8. Perimeter Square Railroad Express Steam Train & Billowing Steam Plume
+    this.railLoop = this.props.railLoop || { x1: 112, y1: 112, x2: 4112, y2: 3344, r: 40 };
+    this._initRailMetrics();
+    this.trainDist = this.railTotalLen * 0.65; // Start along South avenue crossing so visible near entrance
+    this.trainSpeed = 195; // px/sec brisk scenic cruise
+    this.trainSteamPuffs = [];
+    this.trainSteamEmitAcc = 0;
+    this.trainWhistleTimer = 1.6;
+    this.trainWhistleNotes = [];
+    // Pre-seed a short initial steam trail behind the locomotive
+    for (let i = 0; i < 16; i++) {
+      this._spawnTrainSteam(false, i * 0.08);
+    }
+  }
+
+  _initRailMetrics() {
+    const { x1, y1, x2, y2, r } = this.railLoop;
+    const wStraight = Math.max(20, (x2 - x1) - 2 * r);
+    const hStraight = Math.max(20, (y2 - y1) - 2 * r);
+    const arcLen = (Math.PI / 2) * r;
+    this.railSegs = [
+      { kind: 'line', len: wStraight, sx: x1 + r, sy: y1, dx: 1, dy: 0, ang: 0 },
+      { kind: 'arc', len: arcLen, cx: x2 - r, cy: y1 + r, a0: -Math.PI / 2 },
+      { kind: 'line', len: hStraight, sx: x2, sy: y1 + r, dx: 0, dy: 1, ang: Math.PI / 2 },
+      { kind: 'arc', len: arcLen, cx: x2 - r, cy: y2 - r, a0: 0 },
+      { kind: 'line', len: wStraight, sx: x2 - r, sy: y2, dx: -1, dy: 0, ang: Math.PI },
+      { kind: 'arc', len: arcLen, cx: x1 + r, cy: y2 - r, a0: Math.PI / 2 },
+      { kind: 'line', len: hStraight, sx: x1, sy: y2 - r, dx: 0, dy: -1, ang: -Math.PI / 2 },
+      { kind: 'arc', len: arcLen, cx: x1 + r, cy: y1 + r, a0: Math.PI }
+    ];
+    this.railTotalLen = this.railSegs.reduce((acc, s) => acc + s.len, 0);
+  }
+
+  _sampleRailLoop(rawDist) {
+    const total = this.railTotalLen || 1;
+    let d = ((rawDist % total) + total) % total;
+    const r = this.railLoop.r;
+    for (let i = 0; i < this.railSegs.length; i++) {
+      const seg = this.railSegs[i];
+      if (d <= seg.len || i === this.railSegs.length - 1) {
+        if (seg.kind === 'line') {
+          return { x: seg.sx + seg.dx * d, y: seg.sy + seg.dy * d, angle: seg.ang };
+        }
+        const a = seg.a0 + (d / seg.len) * (Math.PI / 2);
+        return {
+          x: seg.cx + Math.cos(a) * r,
+          y: seg.cy + Math.sin(a) * r,
+          angle: a + Math.PI / 2
+        };
+      }
+      d -= seg.len;
+    }
+    return { x: this.railLoop.x1, y: this.railLoop.y1, angle: 0 };
+  }
+
+  getTrainHeadPosition() {
+    if (!this.railLoop) return null;
+    const pt = this._sampleRailLoop(this.trainDist);
+    return { ...pt, dist: this.trainDist };
+  }
+
+  _getLocomotiveChimneyPos() {
+    const head = this._sampleRailLoop(this.trainDist);
+    // Match visual smokestack position slightly ahead of locomotive center & above boiler top
+    const cosA = Math.cos(head.angle);
+    const sinA = Math.sin(head.angle);
+    const uprightLiftY = Math.abs(cosA) > 0.45 ? -15 : -8;
+    return {
+      x: head.x + cosA * 18,
+      y: head.y + sinA * 18 + uprightLiftY,
+      angle: head.angle
+    };
+  }
+
+  _spawnTrainSteam(isWhistleBurst = false, preAge = 0) {
+    const chim = this._getLocomotiveChimneyPos();
+    const backX = -Math.cos(chim.angle);
+    const backY = -Math.sin(chim.angle);
+    const jitter = ((Math.sin(this.time * 37.3 + this.trainSteamPuffs.length * 1.9) + 1) * 0.5) - 0.5;
+    const puff = {
+      x: chim.x + jitter * 5,
+      y: chim.y + jitter * 3,
+      vx: backX * (16 + Math.abs(jitter) * 14) + jitter * 12,
+      vy: (isWhistleBurst ? -58 : -34) + backY * 10 - Math.abs(jitter) * 14,
+      r0: isWhistleBurst ? 6.5 : 5.0,
+      rMax: isWhistleBurst ? 38 : (25 + Math.abs(jitter) * 12),
+      age: preAge,
+      life: isWhistleBurst ? 2.8 : 2.3,
+      bright: isWhistleBurst
+    };
+    puff.x += puff.vx * preAge;
+    puff.y += puff.vy * preAge;
+    this.trainSteamPuffs.push(puff);
+    if (this.trainSteamPuffs.length > 75) {
+      this.trainSteamPuffs.shift();
+    }
   }
 
   _makeTreeParticle(tree, seed, randomProgress = false) {
@@ -196,7 +293,7 @@ class AmbientEffectsSystem {
     if (bf.active) {
       bf.x += bf.vx * safeDt;
       bf.y += bf.vy * safeDt;
-      if (bf.x > 4050) {
+      if (bf.x > 4420) {
         bf.active = false;
         bf.cooldown = 11.0;
       }
@@ -205,8 +302,45 @@ class AmbientEffectsSystem {
       if (bf.cooldown <= 0) {
         bf.active = true;
         bf.x = -160;
-        bf.y = 320 + ((Math.sin(this.time) + 1) * 0.5) * 1400;
+        bf.y = 320 + ((Math.sin(this.time) + 1) * 0.5) * 1600;
       }
+    }
+
+    // Update perimeter steam train position & billowing steam plume particles globally
+    this.trainDist = (this.trainDist + this.trainSpeed * safeDt) % (this.railTotalLen || 14000);
+    this.trainSteamEmitAcc += safeDt;
+    while (this.trainSteamEmitAcc >= 0.065) {
+      this.trainSteamEmitAcc -= 0.065;
+      this._spawnTrainSteam(false, 0);
+    }
+
+    this.trainWhistleTimer -= safeDt;
+    if (this.trainWhistleTimer <= 0) {
+      this.trainWhistleTimer = 5.2;
+      for (let b = 0; b < 4; b++) {
+        this._spawnTrainSteam(true, b * 0.03);
+      }
+      const chim = this._getLocomotiveChimneyPos();
+      this.trainWhistleNotes.push({ x: chim.x, y: chim.y - 8, age: 0, life: 1.5, text: '🚂 Tu... Tu!' });
+    }
+
+    for (let i = this.trainSteamPuffs.length - 1; i >= 0; i--) {
+      const p = this.trainSteamPuffs[i];
+      p.age += safeDt;
+      if (p.age >= p.life) {
+        this.trainSteamPuffs.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * safeDt;
+      p.y += p.vy * safeDt;
+      p.vx *= 0.985;
+      p.vy -= 4.0 * safeDt;
+    }
+    for (let i = this.trainWhistleNotes.length - 1; i >= 0; i--) {
+      const n = this.trainWhistleNotes[i];
+      n.age += safeDt;
+      n.y -= 22 * safeDt;
+      if (n.age >= n.life) this.trainWhistleNotes.splice(i, 1);
     }
   }
 
@@ -235,6 +369,8 @@ class AmbientEffectsSystem {
     ctx.save();
 
     this._renderCoffeeSteam(ctx, view, t);
+    this._renderTrain(ctx, view, t);
+    this._renderTrainSteam(ctx, view, t);
     this._renderTreePetalsAndLeaves(ctx, view, t);
     this._renderButterfliesAndPollen(ctx, view, t);
     this._renderBirdFlock(ctx, view, t);
@@ -554,6 +690,266 @@ class AmbientEffectsSystem {
     });
   }
 
+  _renderTrain(ctx, view, t) {
+    if (!this.railTotalLen) return;
+    // Render rear coaches first so locomotive overlaps cleanly at couplers
+    const cars = [
+      { kind: 'coach2', offset: -164, len: 56, wid: 26, body: '#065f46', accent: '#fef3c7' },
+      { kind: 'coach1', offset: -106, len: 56, wid: 26, body: '#991b1b', accent: '#fef3c7' },
+      { kind: 'tender', offset: -53, len: 38, wid: 24 },
+      { kind: 'loco', offset: 0, len: 68, wid: 28 }
+    ];
+
+    const applyOrientation = (x, y, rawAng) => {
+      const normA = Math.atan2(Math.sin(rawAng), Math.cos(rawAng));
+      ctx.translate(x, y);
+      if (Math.abs(normA) > Math.PI / 2) {
+        ctx.rotate(normA - Math.sign(normA || 1) * Math.PI);
+        ctx.scale(-1, 1);
+      } else {
+        ctx.rotate(normA);
+      }
+    };
+
+    cars.forEach((car) => {
+      const pos = this._sampleRailLoop(this.trainDist + car.offset);
+      if (!this._inView(pos.x - 50, pos.y - 50, 100, 100, view, 140)) return;
+
+      ctx.save();
+      applyOrientation(pos.x, pos.y, pos.angle);
+
+      // Soft track drop shadow under each car
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.beginPath();
+      ctx.roundRect(-car.len * 0.5 - 2, -car.wid * 0.42 + 7, car.len + 4, car.wid * 0.9, 6);
+      ctx.fill();
+
+      // Rear iron coupler link ahead of car
+      if (car.kind !== 'loco') {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(car.len * 0.5 - 2, -2, 10, 4);
+      }
+
+      if (car.kind === 'loco') {
+        // Headlight warm beam shining forward along the tracks
+        const beamAlpha = this.timeOfDay === 'day' ? 0.22 : 0.55;
+        const beamGrad = ctx.createLinearGradient(32, 0, 145, 0);
+        beamGrad.addColorStop(0, `rgba(254, 240, 138, ${beamAlpha})`);
+        beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(31, -4);
+        ctx.lineTo(145, -24);
+        ctx.lineTo(145, 22);
+        ctx.lineTo(31, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crimson cattle-guard cowcatcher
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(28, -9);
+        ctx.lineTo(39, 0);
+        ctx.lineTo(28, 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#7f1d1d';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Steel chassis frame
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-31, 3, 60, 8);
+
+        // Animated crimson driving wheels + pumping piston side-rod
+        const rodPhase = this.trainDist * 0.16;
+        const rodDx = Math.cos(rodPhase) * 3.5;
+        const rodDy = Math.sin(rodPhase) * 2.5;
+        [-12, 2, 16].forEach((wx) => {
+          ctx.fillStyle = '#b91c1c';
+          ctx.beginPath();
+          ctx.arc(wx, 11, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(wx, 11, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-12 + rodDx, 11 + rodDy);
+        ctx.lineTo(16 + rodDx, 11 + rodDy);
+        ctx.stroke();
+
+        // Main glossy black steam boiler
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.roundRect(-8, -11, 38, 17, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        // Top boiler highlight stripe & 3 brass bands
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-6, -9, 34, 3);
+        ctx.fillStyle = '#f59e0b';
+        [0, 10, 20].forEach(bx => ctx.fillRect(bx, -11, 2.5, 17));
+
+        // Brass steam dome & gleaming brass bell
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(6, -12, 4.5, Math.PI, 0);
+        ctx.fill();
+
+        // Flared smokestack chimney at boiler front
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(16, -19, 6, 9);
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.moveTo(14, -21);
+        ctx.lineTo(24, -21);
+        ctx.lineTo(22, -17);
+        ctx.lineTo(16, -17);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crimson Engineer Cab with warm lit window
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(-31, -14, 24, 20);
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(-33, -17, 28, 5);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(-26, -10, 11, 8);
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-31, -14, 24, 20);
+
+        // Glowing Front Headlamp
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(31, -4, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (car.kind === 'tender') {
+        // Coal Tender car
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-18, -8, 36, 17);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(-18, 2, 36, 5);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(-18, 0, 36, 2);
+        // Heaped dark coal pile on top
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(0, -8, 14, 5, 0, Math.PI, 0);
+        ctx.fill();
+        [-8, -2, 5, 11].forEach((wx) => {
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(wx, 10, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else {
+        // Heritage Passenger Coaches with warm glowing windows
+        ctx.fillStyle = car.body;
+        ctx.beginPath();
+        ctx.roundRect(-28, -11, 56, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = car.accent;
+        ctx.fillRect(-27, -7, 54, 10);
+        // Dark slate arched roof
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.roundRect(-29, -15, 58, 6, 3);
+        ctx.fill();
+        // 4 glowing passenger windows
+        for (let w = -21; w <= 15; w += 12) {
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(w, -6, 8, 7);
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(w, -6, 8, 7);
+        }
+        // Bogie wheels
+        [-19, -11, 11, 19].forEach((wx) => {
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(wx, 10, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        // Red tail marker lamp on last coach
+        if (car.kind === 'coach2') {
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(-29, 0, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    });
+  }
+
+  _renderTrainSteam(ctx, view, t) {
+    for (let i = 0; i < this.trainSteamPuffs.length; i++) {
+      const p = this.trainSteamPuffs[i];
+      const prog = p.age / p.life;
+      if (prog >= 1) continue;
+      const radius = p.r0 + (p.rMax - p.r0) * Math.pow(prog, 0.72);
+      if (!this._inView(p.x - radius, p.y - radius, radius * 2, radius * 2, view, 90)) continue;
+
+      const fade = prog < 0.14
+        ? prog / 0.14
+        : Math.max(0, 1 - (prog - 0.14) / 0.86);
+      const alpha = fade * (p.bright ? 0.86 : 0.72);
+
+      ctx.save();
+      // Soft slate shadow underside for vivid 3D cloud puff look
+      ctx.fillStyle = `rgba(148, 163, 184, ${alpha * 0.48})`;
+      ctx.beginPath();
+      ctx.arc(p.x + 2, p.y + 3, radius * 0.94, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Main cotton-white billowing steam puff
+      ctx.fillStyle = `rgba(248, 250, 252, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Secondary curly sub-lobe
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.85})`;
+      ctx.beginPath();
+      ctx.arc(p.x - radius * 0.36, p.y - radius * 0.24, radius * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Playful floating whistle indicator when locomotive sounds "Tu... Tu!"
+    for (let i = 0; i < this.trainWhistleNotes.length; i++) {
+      const n = this.trainWhistleNotes[i];
+      if (!this._inView(n.x - 40, n.y - 20, 80, 40, view, 80)) continue;
+      const fade = Math.sin((n.age / n.life) * Math.PI);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, fade);
+      ctx.font = 'bold 11px Inter, sans-serif';
+      const w = ctx.measureText(n.text).width + 12;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(n.x - w / 2, n.y - 9, w, 18, 9);
+      ctx.fill();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(n.text, n.x, n.y);
+      ctx.restore();
+    }
+  }
+
   _renderTreePetalsAndLeaves(ctx, view, t) {
     for (let i = 0; i < this.treeParticles.length; i++) {
       const pt = this.treeParticles[i];
@@ -792,6 +1188,20 @@ class AmbientEffectsSystem {
       if (!this._inView(aq.x, aq.y, aq.w, aq.h, view, 100)) return;
       punchLight(aq.x + aq.w * 0.5, aq.y + aq.h * 0.5, 96, 0.88);
     });
+
+    // Locomotive Headlamp & Lit Coaches illuminate tracks during Sunset / Night
+    if (this.railTotalLen) {
+      const head = this._sampleRailLoop(this.trainDist);
+      if (this._inView(head.x - 100, head.y - 100, 200, 200, view, 180)) {
+        punchLight(head.x + Math.cos(head.angle) * 65, head.y + Math.sin(head.angle) * 65, 130, 0.96);
+      }
+      [-106, -164].forEach((off) => {
+        const cPos = this._sampleRailLoop(this.trainDist + off);
+        if (this._inView(cPos.x - 60, cPos.y - 60, 120, 120, view, 140)) {
+          punchLight(cPos.x, cPos.y, 72, 0.82);
+        }
+      });
+    }
 
     lctx.restore();
 

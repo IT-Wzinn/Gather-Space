@@ -2,6 +2,9 @@
 // Gather Town Interactive Map Engine - Phase 1 Master Blueprint
 // =========================================================
 
+const WORLD_OFFSET_TILES = 6; // +6 tiles perimeter expansion on all 4 sides for railroad loop & corner stations
+const WORLD_OFFSET_PX = WORLD_OFFSET_TILES * 32;
+
 const ROOMS_DATA = [
   { id: "reception", name: "Sảnh Lễ Tân (Reception)", englishName: "Reception", x: 43, y: 58, w: 23, h: 18, isMeetingRoom: false, doors: [{ x: 52, y: 58, w: 4 }] },
   { id: "central_lounge", name: "Sảnh Nghỉ Ngơi & Tiếp Khách", englishName: "Central Lounge", x: 43, y: 32, w: 23, h: 18, isMeetingRoom: false, doors: [{ x: 52, y: 50, w: 4 }, { x: 52, y: 32, w: 4 }, { x: 43, y: 38, w: 3 }, { x: 66, y: 38, w: 3 }] },
@@ -17,7 +20,12 @@ const ROOMS_DATA = [
   { id: "quiet_lounge", name: "Phòng Thư Giãn VIP", englishName: "VIP Lounge", x: 74, y: 62, w: 30, h: 15, isMeetingRoom: false, doors: [{ x: 74, y: 67, w: 3 }, { x: 87, y: 62, w: 3 }] },
   { id: "pantry_bar", name: "Quầy Pantry & Cafe", englishName: "Pantry", x: 43, y: 7, w: 10, h: 17, isMeetingRoom: false, doors: [{ x: 46, y: 24, w: 3 }, { x: 53, y: 14, w: 3 }] },
   { id: "cafeteria_dining", name: "Phòng Ăn (Cafeteria)", englishName: "Cafeteria", x: 55, y: 7, w: 11, h: 17, isMeetingRoom: false, doors: [{ x: 55, y: 14, w: 3 }, { x: 58, y: 24, w: 3 }] }
-];
+].map(r => ({
+  ...r,
+  x: r.x + WORLD_OFFSET_TILES,
+  y: r.y + WORLD_OFFSET_TILES,
+  doors: (r.doors || []).map(d => ({ ...d, x: d.x + WORLD_OFFSET_TILES, y: d.y + WORLD_OFFSET_TILES }))
+}));
 
 class MapEngine {
   constructor() {
@@ -28,9 +36,9 @@ class MapEngine {
     this.minimapCanvas = document.getElementById('minimapCanvas');
     this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
 
-    // Map Dimensions (120 x 96 tiles at 32px = 3840 x 3072)
-    this.mapWidth = 3840;
-    this.mapHeight = 3072;
+    // Map Dimensions (132 x 108 tiles at 32px = 4224 x 3456)
+    this.mapWidth = 4224;
+    this.mapHeight = 3456;
 
     // Collision system
     this.collisionBoxes = [];
@@ -62,8 +70,8 @@ class MapEngine {
 
     // Camera (Fixed to cover entire screen, zero black borders)
     this.camera = {
-      x: 1920, // center of map (3840 / 2)
-      y: 1536, // center of map (3072 / 2)
+      x: 2112, // center of map (4224 / 2)
+      y: 1728, // center of map (3456 / 2)
       zoom: 1.0,
       minZoom: 0.5,
       maxZoom: 2.8
@@ -82,8 +90,8 @@ class MapEngine {
 
     // Player State
     this.player = {
-      x: 1728, // Spawn at Sảnh Lễ Tân (54 * 32)
-      y: 2208, // 69 * 32
+      x: 1920, // Spawn at Sảnh Lễ Tân ((54 + 6) * 32)
+      y: 2400, // ((69 + 6) * 32)
       width: 32,
       height: 52,
       speed: 2.6, // Current movement speed (px per 60Hz frame)
@@ -292,8 +300,8 @@ class MapEngine {
       avatarUrl: hideName ? '' : (p.avatarUrl || ''),
       characterId: p.characterId || 'char_1',
       sprite: p.sprite || 'assets/characters/char_1_dev.png',
-      x: typeof p.x === 'number' ? p.x : 1728,
-      y: typeof p.y === 'number' ? p.y : 2208,
+      x: typeof p.x === 'number' ? p.x : 1920,
+      y: typeof p.y === 'number' ? p.y : 2400,
       direction: p.direction || 'down',
       isMoving: !!p.isMoving,
       isSitting: !!p.isSitting,
@@ -984,7 +992,7 @@ class MapEngine {
       const rDoors = (r.doors || []).slice();
       // Add Main Entrance to Reception (South wall gate)
       if (r.id === 'reception') {
-        rDoors.push({ x: 52, y: 76, w: 4, isMainEntrance: true });
+        rDoors.push({ x: 52 + WORLD_OFFSET_TILES, y: 76 + WORLD_OFFSET_TILES, w: 4, isMainEntrance: true });
       }
 
       rDoors.forEach((d, idx) => {
@@ -1049,19 +1057,19 @@ class MapEngine {
     const WALL_HALF = 8; // solid wall collision thickness on 32px grid
     const boxes = [];
 
-    // Outer Building Boundaries (footprint: 2*TILE to map-2*TILE)
-    const bx = 2 * TILE, by = 2 * TILE, bw = this.mapWidth - 4 * TILE, bh = this.mapHeight - 4 * TILE;
+    // Outer Building Boundaries (expanded perimeter: 1*TILE to map-1*TILE, sealed at corners)
+    const bx = 1 * TILE, by = 1 * TILE, bw = this.mapWidth - 2 * TILE, bh = this.mapHeight - 2 * TILE;
     // Top exterior wall
-    boxes.push({ minX: bx, maxX: bx + bw, minY: 0, maxY: by + 10 });
+    boxes.push({ minX: 0, maxX: this.mapWidth, minY: 0, maxY: by + 10 });
     // Left exterior wall
-    boxes.push({ minX: 0, maxX: bx + 10, minY: by, maxY: by + bh });
+    boxes.push({ minX: 0, maxX: bx + 10, minY: 0, maxY: this.mapHeight });
     // Right exterior wall
-    boxes.push({ minX: bx + bw - 10, maxX: this.mapWidth, minY: by, maxY: by + bh });
-    // Bottom exterior wall (split around Main Entrance gate at x = 49*32 to 55*32)
-    boxes.push({ minX: bx, maxX: 52 * TILE, minY: by + bh - 10, maxY: this.mapHeight });
-    boxes.push({ minX: 56 * TILE, maxX: bx + bw, minY: by + bh - 10, maxY: this.mapHeight });
+    boxes.push({ minX: bx + bw - 10, maxX: this.mapWidth, minY: 0, maxY: this.mapHeight });
+    // Bottom exterior wall (split around Main Entrance gate at x = 58*32 to 62*32)
+    boxes.push({ minX: 0, maxX: (52 + WORLD_OFFSET_TILES) * TILE, minY: by + bh - 10, maxY: this.mapHeight });
+    boxes.push({ minX: (56 + WORLD_OFFSET_TILES) * TILE, maxX: this.mapWidth, minY: by + bh - 10, maxY: this.mapHeight });
 
-    // Room Partition Walls
+    // Room Partition Walls (already offset by +WORLD_OFFSET_TILES in ROOMS_DATA)
     ROOMS_DATA.forEach(r => {
       const rx = r.x * TILE;
       const ry = r.y * TILE;
@@ -1120,12 +1128,16 @@ class MapEngine {
       // 5. Zen Garden Koi Pond (solid obstacle, deep water)
       if (r.hasPond) {
         boxes.push({
-          minX: 25 * TILE,
-          maxX: 33 * TILE,
-          minY: 39 * TILE, maxY: 45.5 * TILE
+          minX: (25 + WORLD_OFFSET_TILES) * TILE,
+          maxX: (33 + WORLD_OFFSET_TILES) * TILE,
+          minY: (39 + WORLD_OFFSET_TILES) * TILE,
+          maxY: (45.5 + WORLD_OFFSET_TILES) * TILE
         });
       }
     });
+
+    // Mark end of ROOMS_DATA partition walls (already shifted) vs legacy furniture boxes below
+    const furnitureShiftStartIdx = boxes.length;
 
     // 6. Solid Furniture Obstacles
     // Central Lounge (Khu 2) - Central Fireplace Hearth (interactive sofas/armchairs managed by seatingSystem)
@@ -1343,8 +1355,45 @@ class MapEngine {
     // East Dyson Air Purifier & Crystal Credenza
     boxes.push({ minX: 101.50 * TILE, maxX: 103.20 * TILE, minY: 28.50 * TILE, maxY: 33 * TILE });
 
-    // 16 & 17. Outdoor Trees, Fountains, Pool, Lampposts, Stone Lanterns, & Flowerbeds
-    // Derived 1:1 from window.AMBIENT_PROPS (exported directly by scripts/build_master_map.js)
+    // Note: Keep outdoorPillars shifted cleanly BEFORE the uniform furniture shift loop below
+    const furnitureEndBeforePillars = true;
+    // Ancient Stone Pillars & Pedestals (shifted below with interior boxes):
+    [
+      { type: 'pillar', x: 23.5, y: 47.8, w: 16, h: 41 },
+      { type: 'pillar', x: 32.5, y: 47.8, w: 16, h: 41 },
+      { type: 'pillar', x: 19.5, y: 40.5, w: 16, h: 41 },
+      { type: 'pedestal', x: 19.2, y: 42.5, w: 20, h: 13 },
+      { type: 'pillar', x: 19.5, y: 44.5, w: 16, h: 31 }
+    ].forEach(p => {
+      const tw = (p.w / 16) * TILE;
+      const th = (p.h / 16) * TILE;
+      if (p.type === 'pillar') {
+        boxes.push({
+          minX: p.x * TILE + tw * 0.15,
+          maxX: p.x * TILE + tw * 0.85,
+          minY: p.y * TILE + th * 0.72,
+          maxY: p.y * TILE + th * 0.98
+        });
+      } else {
+        boxes.push({
+          minX: p.x * TILE + tw * 0.10,
+          maxX: p.x * TILE + tw * 0.90,
+          minY: p.y * TILE + th * 0.40,
+          maxY: p.y * TILE + th * 0.98
+        });
+      }
+    });
+
+    // Shift all interior furniture & pillar boxes uniformly by +WORLD_OFFSET_PX (+6 tiles)
+    for (let i = furnitureShiftStartIdx; i < boxes.length; i++) {
+      boxes[i].minX += WORLD_OFFSET_PX;
+      boxes[i].maxX += WORLD_OFFSET_PX;
+      boxes[i].minY += WORLD_OFFSET_PX;
+      boxes[i].maxY += WORLD_OFFSET_PX;
+    }
+
+    // 16 & 17. Outdoor Trees, Fountains, Pool, Lampposts, Stone Lanterns, Flowerbeds, & Corner Train Stations
+    // Derived 1:1 from window.AMBIENT_PROPS (already exported in final 4224x3456 coordinates)
     const amb = window.AMBIENT_PROPS;
     if (amb) {
       (amb.trees || []).forEach(t => {
@@ -1395,35 +1444,15 @@ class MapEngine {
           maxY: fb.y + fb.h * 0.88
         });
       });
+      (amb.stations || []).forEach(st => {
+        boxes.push({
+          minX: st.x + 8,
+          maxX: st.x + st.w - 8,
+          minY: st.y + 4,
+          maxY: st.y + st.h - 4
+        });
+      });
     }
-
-    // Ancient Stone Pillars & Pedestals:
-    const outdoorPillars = [
-      { type: 'pillar', x: 23.5, y: 47.8, w: 16, h: 41 },
-      { type: 'pillar', x: 32.5, y: 47.8, w: 16, h: 41 },
-      { type: 'pillar', x: 19.5, y: 40.5, w: 16, h: 41 },
-      { type: 'pedestal', x: 19.2, y: 42.5, w: 20, h: 13 },
-      { type: 'pillar', x: 19.5, y: 44.5, w: 16, h: 31 }
-    ];
-    outdoorPillars.forEach(p => {
-      const tw = (p.w / 16) * TILE;
-      const th = (p.h / 16) * TILE;
-      if (p.type === 'pillar') {
-        boxes.push({
-          minX: p.x * TILE + tw * 0.15,
-          maxX: p.x * TILE + tw * 0.85,
-          minY: p.y * TILE + th * 0.72,
-          maxY: p.y * TILE + th * 0.98
-        });
-      } else {
-        boxes.push({
-          minX: p.x * TILE + tw * 0.10,
-          maxX: p.x * TILE + tw * 0.90,
-          minY: p.y * TILE + th * 0.40,
-          maxY: p.y * TILE + th * 0.98
-        });
-      }
-    });
 
     if (Array.isArray(window.FENCE_COLLIDERS)) {
       window.FENCE_COLLIDERS.forEach(fc => boxes.push(fc));
@@ -4468,6 +4497,24 @@ class MapEngine {
       mctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
       mctx.fill();
     });
+
+    // Moving Train Dot on Minimap
+    if (this.ambientEffects && typeof this.ambientEffects.getTrainHeadPosition === 'function') {
+      const tp = this.ambientEffects.getTrainHeadPosition();
+      if (tp) {
+        const txm = (tp.x / this.mapWidth) * mw;
+        const tym = (tp.y / this.mapHeight) * mh;
+        mctx.save();
+        mctx.fillStyle = '#f59e0b';
+        mctx.beginPath();
+        mctx.arc(txm, tym, 2.8, 0, Math.PI * 2);
+        mctx.fill();
+        mctx.strokeStyle = '#dc2626';
+        mctx.lineWidth = 1;
+        mctx.stroke();
+        mctx.restore();
+      }
+    }
 
     // Target waypoint marker on minimap (Glowing white indicator)
     if (this.targetPos) {

@@ -7,6 +7,8 @@
 // Strict guard: NO NPC is ever allowed to enter Room #2 (central_lounge: x: 43..66, y: 32..50).
 
 const TILE = 32;
+const WORLD_OFFSET_TILES = 6;
+const WORLD_OFFSET_PX = WORLD_OFFSET_TILES * TILE;
 
 const ROOM_2_FORBIDDEN = {
   minX: 42.2 * TILE,
@@ -144,8 +146,8 @@ class NpcManager {
         name: hideName ? '' : names[idx % names.length],
         characterId: spriteSpec.characterId,
         sprite: spriteSpec.sprite,
-        x: Math.round(x),
-        y: Math.round(y),
+        x: Math.round(x + WORLD_OFFSET_PX),
+        y: Math.round(y + WORLD_OFFSET_PX),
         direction: direction || 'down',
         isMoving,
         isSitting,
@@ -319,7 +321,7 @@ class NpcManager {
       });
       this.walkers.push({
         npc,
-        route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
+        route: cfg.pts.map(p => ({ x: (p.x + WORLD_OFFSET_TILES) * TILE, y: (p.y + WORLD_OFFSET_TILES) * TILE })),
         wpIdx: 1,
         speed: cfg.speed,
         pauseUntil: 0,
@@ -358,7 +360,7 @@ class NpcManager {
       });
       this.walkers.push({
         npc: dog,
-        route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
+        route: cfg.pts.map(p => ({ x: (p.x + WORLD_OFFSET_TILES) * TILE, y: (p.y + WORLD_OFFSET_TILES) * TILE })),
         wpIdx: 1,
         speed: cfg.speed,
         pauseUntil: 0,
@@ -397,7 +399,7 @@ class NpcManager {
       });
       this.walkers.push({
         npc: cat,
-        route: cfg.pts.map(p => ({ x: p.x * TILE, y: p.y * TILE })),
+        route: cfg.pts.map(p => ({ x: (p.x + WORLD_OFFSET_TILES) * TILE, y: (p.y + WORLD_OFFSET_TILES) * TILE })),
         wpIdx: 1,
         speed: cfg.speed,
         pauseUntil: 0,

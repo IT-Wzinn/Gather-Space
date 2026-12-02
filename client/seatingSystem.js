@@ -468,8 +468,9 @@ class SeatingSystem {
 
   addSeatingItem(config) {
     const TILE = 32;
-    const cx = config.tx * TILE;
-    const cy = config.ty * TILE;
+    const WORLD_OFFSET_TILES = 6;
+    const cx = (config.tx + WORLD_OFFSET_TILES) * TILE;
+    const cy = (config.ty + WORLD_OFFSET_TILES) * TILE;
     const facing = config.facing || 'down';
     const sprKey = this.getSpriteKey(config.type, facing);
     const sprite = this.spriteCache.get(sprKey);
@@ -557,8 +558,9 @@ class SeatingSystem {
 
   addTable(config) {
     const TILE = 32;
-    const cx = config.tx * TILE;
-    const cy = config.ty * TILE;
+    const WORLD_OFFSET_TILES = 6;
+    const cx = (config.tx + WORLD_OFFSET_TILES) * TILE;
+    const cy = (config.ty + WORLD_OFFSET_TILES) * TILE;
     const sprite = this.spriteCache.get(config.type);
     const w = sprite ? sprite.width : 68;
     const h = sprite ? sprite.height : 34;

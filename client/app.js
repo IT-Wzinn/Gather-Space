@@ -3676,8 +3676,8 @@ function handleJoin() {
 
   // Network: Emit PLAYER_JOIN to Server (TCP via WebSocket)
   if (socket && socket.connected) {
-    const spawnX = window.mapEngineInstance ? window.mapEngineInstance.player.x : 1728;
-    const spawnY = window.mapEngineInstance ? window.mapEngineInstance.player.y : 2208;
+    const spawnX = window.mapEngineInstance ? window.mapEngineInstance.player.x : 1920;
+    const spawnY = window.mapEngineInstance ? window.mapEngineInstance.player.y : 2400;
     const spawnDir = window.mapEngineInstance ? window.mapEngineInstance.player.direction : 'down';
 
     socket.emit('PLAYER_JOIN', {

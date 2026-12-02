@@ -11,6 +11,7 @@ class WorldState {
    */
   findAvailableSpawnPosition(excludeSocketId = null) {
     const TILE = 32;
+    const WORLD_OFFSET_TILES = 6; // +6 tiles margin around expanded campus perimeter
     const MIN_SPAWN_DIST = 84; // Khoảng cách tối thiểu 84px (~3 ô) để cả nhân vật lẫn tên không đè lên nhau
     const existingPlayers = Array.from(this.players.values()).filter(p => p.id !== excludeSocketId && !p.isNpc);
 
@@ -23,12 +24,12 @@ class WorldState {
     const candidates = [];
     for (const ty of yRowsPrimary) {
       for (const tx of xColsPrimary) {
-        candidates.push({ x: tx * TILE, y: ty * TILE });
+        candidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
       }
     }
     for (const ty of yRowsStagger) {
       for (const tx of xColsStagger) {
-        candidates.push({ x: tx * TILE, y: ty * TILE });
+        candidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
       }
     }
 
@@ -49,8 +50,8 @@ class WorldState {
     let bestMinDist = -1;
     for (let tx = 46; tx <= 59; tx++) {
       for (let ty = 66; ty <= 71; ty++) {
-        const cx = tx * TILE;
-        const cy = ty * TILE;
+        const cx = (tx + WORLD_OFFSET_TILES) * TILE;
+        const cy = (ty + WORLD_OFFSET_TILES) * TILE;
         let minDist = Infinity;
         for (const p of existingPlayers) {
           const d = Math.hypot(cx - p.x, cy - p.y);
