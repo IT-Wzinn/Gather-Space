@@ -2,7 +2,7 @@
 // Gather Town Interactive Map Engine - Phase 1 Master Blueprint
 // =========================================================
 
-const WORLD_OFFSET_TILES = 6; // +6 tiles perimeter expansion on all 4 sides for railroad loop & corner stations
+const WORLD_OFFSET_TILES = 7; // +7 tiles perimeter expansion on all 4 sides for wide-gauge giant train loop & corner stations
 const WORLD_OFFSET_PX = WORLD_OFFSET_TILES * 32;
 
 const ROOMS_DATA = [
@@ -36,9 +36,9 @@ class MapEngine {
     this.minimapCanvas = document.getElementById('minimapCanvas');
     this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
 
-    // Map Dimensions (132 x 108 tiles at 32px = 4224 x 3456)
-    this.mapWidth = 4224;
-    this.mapHeight = 3456;
+    // Map Dimensions (134 x 110 tiles at 32px = 4288 x 3520)
+    this.mapWidth = 4288;
+    this.mapHeight = 3520;
 
     // Collision system
     this.collisionBoxes = [];
@@ -70,8 +70,8 @@ class MapEngine {
 
     // Camera (Fixed to cover entire screen, zero black borders)
     this.camera = {
-      x: 2112, // center of map (4224 / 2)
-      y: 1728, // center of map (3456 / 2)
+      x: 2144, // center of map (4288 / 2)
+      y: 1760, // center of map (3520 / 2)
       zoom: 1.0,
       minZoom: 0.5,
       maxZoom: 2.8
@@ -90,8 +90,8 @@ class MapEngine {
 
     // Player State
     this.player = {
-      x: 1920, // Spawn at Sảnh Lễ Tân ((54 + 6) * 32)
-      y: 2400, // ((69 + 6) * 32)
+      x: 1952, // Spawn at Sảnh Lễ Tân ((54 + 7) * 32)
+      y: 2432, // ((69 + 7) * 32)
       width: 32,
       height: 52,
       speed: 2.6, // Current movement speed (px per 60Hz frame)
@@ -300,8 +300,8 @@ class MapEngine {
       avatarUrl: hideName ? '' : (p.avatarUrl || ''),
       characterId: p.characterId || 'char_1',
       sprite: p.sprite || 'assets/characters/char_1_dev.png',
-      x: typeof p.x === 'number' ? p.x : 1920,
-      y: typeof p.y === 'number' ? p.y : 2400,
+      x: typeof p.x === 'number' ? p.x : 1952,
+      y: typeof p.y === 'number' ? p.y : 2432,
       direction: p.direction || 'down',
       isMoving: !!p.isMoving,
       isSitting: !!p.isSitting,

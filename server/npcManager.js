@@ -7,7 +7,7 @@
 // Strict guard: NO NPC is ever allowed to enter Room #2 (central_lounge: x: 43..66, y: 32..50).
 
 const TILE = 32;
-const WORLD_OFFSET_TILES = 6;
+const WORLD_OFFSET_TILES = 7;
 const WORLD_OFFSET_PX = WORLD_OFFSET_TILES * TILE;
 
 const ROOM_2_FORBIDDEN = {

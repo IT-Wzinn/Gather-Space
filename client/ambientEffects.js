@@ -202,13 +202,14 @@ class AmbientEffectsSystem {
 
   _getLocomotiveChimneyPos() {
     const head = this._sampleRailLoop(this.trainDist);
-    // Match visual smokestack position slightly ahead of locomotive center & above boiler top
+    // Match giant 2.35x visual smokestack position ahead of boiler & above rim
+    const S = 2.35;
     const cosA = Math.cos(head.angle);
     const sinA = Math.sin(head.angle);
-    const uprightLiftY = Math.abs(cosA) > 0.45 ? -15 : -8;
+    const uprightLiftY = Math.abs(cosA) > 0.45 ? (-20 * S) : (-9 * S);
     return {
-      x: head.x + cosA * 18,
-      y: head.y + sinA * 18 + uprightLiftY,
+      x: head.x + cosA * (19 * S),
+      y: head.y + sinA * (19 * S) + uprightLiftY,
       angle: head.angle
     };
   }
@@ -219,20 +220,20 @@ class AmbientEffectsSystem {
     const backY = -Math.sin(chim.angle);
     const jitter = ((Math.sin(this.time * 37.3 + this.trainSteamPuffs.length * 1.9) + 1) * 0.5) - 0.5;
     const puff = {
-      x: chim.x + jitter * 5,
-      y: chim.y + jitter * 3,
-      vx: backX * (16 + Math.abs(jitter) * 14) + jitter * 12,
-      vy: (isWhistleBurst ? -58 : -34) + backY * 10 - Math.abs(jitter) * 14,
-      r0: isWhistleBurst ? 6.5 : 5.0,
-      rMax: isWhistleBurst ? 38 : (25 + Math.abs(jitter) * 12),
+      x: chim.x + jitter * 10,
+      y: chim.y + jitter * 6,
+      vx: backX * (32 + Math.abs(jitter) * 26) + jitter * 22,
+      vy: (isWhistleBurst ? -82 : -48) + backY * 16 - Math.abs(jitter) * 20,
+      r0: isWhistleBurst ? 14.5 : 11.0,
+      rMax: isWhistleBurst ? 78 : (54 + Math.abs(jitter) * 22),
       age: preAge,
-      life: isWhistleBurst ? 2.8 : 2.3,
+      life: isWhistleBurst ? 3.2 : 2.6,
       bright: isWhistleBurst
     };
     puff.x += puff.vx * preAge;
     puff.y += puff.vy * preAge;
     this.trainSteamPuffs.push(puff);
-    if (this.trainSteamPuffs.length > 75) {
+    if (this.trainSteamPuffs.length > 95) {
       this.trainSteamPuffs.shift();
     }
   }
@@ -309,19 +310,19 @@ class AmbientEffectsSystem {
     // Update perimeter steam train position & billowing steam plume particles globally
     this.trainDist = (this.trainDist + this.trainSpeed * safeDt) % (this.railTotalLen || 14000);
     this.trainSteamEmitAcc += safeDt;
-    while (this.trainSteamEmitAcc >= 0.065) {
-      this.trainSteamEmitAcc -= 0.065;
+    while (this.trainSteamEmitAcc >= 0.045) {
+      this.trainSteamEmitAcc -= 0.045;
       this._spawnTrainSteam(false, 0);
     }
 
     this.trainWhistleTimer -= safeDt;
     if (this.trainWhistleTimer <= 0) {
-      this.trainWhistleTimer = 5.2;
-      for (let b = 0; b < 4; b++) {
+      this.trainWhistleTimer = 4.6;
+      for (let b = 0; b < 6; b++) {
         this._spawnTrainSteam(true, b * 0.03);
       }
       const chim = this._getLocomotiveChimneyPos();
-      this.trainWhistleNotes.push({ x: chim.x, y: chim.y - 8, age: 0, life: 1.5, text: '🚂 Tu... Tu!' });
+      this.trainWhistleNotes.push({ x: chim.x, y: chim.y - 16, age: 0, life: 1.7, text: '🚂 TU... TU!' });
     }
 
     for (let i = this.trainSteamPuffs.length - 1; i >= 0; i--) {
@@ -692,11 +693,12 @@ class AmbientEffectsSystem {
 
   _renderTrain(ctx, view, t) {
     if (!this.railTotalLen) return;
+    const S = 2.35; // Imposing giant locomotive & heritage coaches matching wide-gauge tracks
     // Render rear coaches first so locomotive overlaps cleanly at couplers
     const cars = [
-      { kind: 'coach2', offset: -164, len: 56, wid: 26, body: '#065f46', accent: '#fef3c7' },
-      { kind: 'coach1', offset: -106, len: 56, wid: 26, body: '#991b1b', accent: '#fef3c7' },
-      { kind: 'tender', offset: -53, len: 38, wid: 24 },
+      { kind: 'coach2', offset: -164 * S, len: 56, wid: 26, body: '#065f46', accent: '#fef3c7' },
+      { kind: 'coach1', offset: -106 * S, len: 56, wid: 26, body: '#991b1b', accent: '#fef3c7' },
+      { kind: 'tender', offset: -53 * S, len: 38, wid: 24 },
       { kind: 'loco', offset: 0, len: 68, wid: 28 }
     ];
 
@@ -709,11 +711,12 @@ class AmbientEffectsSystem {
       } else {
         ctx.rotate(normA);
       }
+      ctx.scale(S, S);
     };
 
     cars.forEach((car) => {
       const pos = this._sampleRailLoop(this.trainDist + car.offset);
-      if (!this._inView(pos.x - 50, pos.y - 50, 100, 100, view, 140)) return;
+      if (!this._inView(pos.x - 120, pos.y - 120, 240, 240, view, 240)) return;
 
       ctx.save();
       applyOrientation(pos.x, pos.y, pos.angle);
@@ -1189,16 +1192,17 @@ class AmbientEffectsSystem {
       punchLight(aq.x + aq.w * 0.5, aq.y + aq.h * 0.5, 96, 0.88);
     });
 
-    // Locomotive Headlamp & Lit Coaches illuminate tracks during Sunset / Night
+    // Locomotive Headlamp & Lit Coaches illuminate wide tracks during Sunset / Night
     if (this.railTotalLen) {
+      const S = 2.35;
       const head = this._sampleRailLoop(this.trainDist);
-      if (this._inView(head.x - 100, head.y - 100, 200, 200, view, 180)) {
-        punchLight(head.x + Math.cos(head.angle) * 65, head.y + Math.sin(head.angle) * 65, 130, 0.96);
+      if (this._inView(head.x - 160, head.y - 160, 320, 320, view, 240)) {
+        punchLight(head.x + Math.cos(head.angle) * (65 * S), head.y + Math.sin(head.angle) * (65 * S), 215, 0.96);
       }
-      [-106, -164].forEach((off) => {
+      [-106 * S, -164 * S].forEach((off) => {
         const cPos = this._sampleRailLoop(this.trainDist + off);
-        if (this._inView(cPos.x - 60, cPos.y - 60, 120, 120, view, 140)) {
-          punchLight(cPos.x, cPos.y, 72, 0.82);
+        if (this._inView(cPos.x - 100, cPos.y - 100, 200, 200, view, 180)) {
+          punchLight(cPos.x, cPos.y, 125, 0.85);
         }
       });
     }

@@ -1,11 +1,11 @@
 {
   "mapSize": {
-    "width": 4224,
-    "height": 3456,
-    "tilesX": 132,
-    "tilesY": 108,
+    "width": 4288,
+    "height": 3520,
+    "tilesX": 134,
+    "tilesY": 110,
     "tileSize": 32,
-    "padTiles": 6
+    "padTiles": 7
   },
   "rooms": [
     {
@@ -13,20 +13,20 @@
       "num": "1",
       "name": "SẢNH LỄ TÂN",
       "sub": "Reception Lobby • Welcome & Spawn",
-      "x": 49,
-      "y": 64,
+      "x": 50,
+      "y": 65,
       "w": 23,
       "h": 18,
       "isDetailedPixelArt": true,
       "accent": "#2563eb",
       "door": {
-        "x": 58,
-        "y": 64,
+        "x": 59,
+        "y": 65,
         "w": 4
       },
       "spawn": {
-        "x": 1920,
-        "y": 2400
+        "x": 1952,
+        "y": 2432
       }
     },
     {
@@ -34,31 +34,31 @@
       "num": "2",
       "name": "TIẾP KHÁCH & NGHỈ NGƠI TRUNG TÂM",
       "sub": "Central Lounge • Social Hub",
-      "x": 49,
-      "y": 38,
+      "x": 50,
+      "y": 39,
       "w": 23,
       "h": 18,
       "isDetailedPixelArt": true,
       "accent": "#b45309",
       "doors": [
         {
-          "x": 58,
-          "y": 56,
+          "x": 59,
+          "y": 57,
           "w": 4
         },
         {
-          "x": 58,
-          "y": 38,
+          "x": 59,
+          "y": 39,
           "w": 4
         },
         {
-          "x": 49,
-          "y": 44,
+          "x": 50,
+          "y": 45,
           "w": 3
         },
         {
-          "x": 72,
-          "y": 44,
+          "x": 73,
+          "y": 45,
           "w": 3
         }
       ]
@@ -68,8 +68,8 @@
       "num": "3",
       "name": "VƯỜN TIỂU CẢNH & HỒ CÁ KOI",
       "sub": "Indoor Zen Garden & Koi Pond",
-      "x": 27,
-      "y": 38,
+      "x": 28,
+      "y": 39,
       "w": 14,
       "h": 18,
       "isDetailedPixelArt": true,
@@ -77,18 +77,18 @@
       "hasPond": true,
       "doors": [
         {
-          "x": 27,
-          "y": 44,
+          "x": 28,
+          "y": 45,
           "w": 3
         },
         {
-          "x": 41,
-          "y": 44,
+          "x": 42,
+          "y": 45,
           "w": 3
         },
         {
-          "x": 32,
-          "y": 56,
+          "x": 33,
+          "y": 57,
           "w": 4
         }
       ]
@@ -98,21 +98,21 @@
       "num": "4",
       "name": "KHU VỰC LÀM VIỆC CHUNG (TEAM)",
       "sub": "Open Team Workspace • Dev / Design / Marketing",
-      "x": 13,
-      "y": 64,
+      "x": 14,
+      "y": 65,
       "w": 28,
       "h": 18,
       "isDetailedPixelArt": true,
       "accent": "#475569",
       "doors": [
         {
-          "x": 33,
-          "y": 64,
+          "x": 34,
+          "y": 65,
           "w": 4
         },
         {
-          "x": 41,
-          "y": 71,
+          "x": 42,
+          "y": 72,
           "w": 3
         }
       ]
@@ -122,16 +122,16 @@
       "num": "5",
       "name": "PHÒNG HỌP LỚN",
       "sub": "Executive Boardroom • 14 Seats & Presentation",
-      "x": 13,
-      "y": 13,
+      "x": 14,
+      "y": 14,
       "w": 28,
       "h": 17,
       "isDetailedPixelArt": true,
       "accent": "#4f46e5",
       "doors": [
         {
-          "x": 25,
-          "y": 30,
+          "x": 26,
+          "y": 31,
           "w": 4
         }
       ]
@@ -141,21 +141,21 @@
       "num": "6",
       "name": "PHÒNG HỌP NHỎ",
       "sub": "Small Huddle Room • 6 Seats",
-      "x": 13,
-      "y": 38,
+      "x": 14,
+      "y": 39,
       "w": 11,
       "h": 18,
       "isDetailedPixelArt": true,
       "accent": "#0284c7",
       "doors": [
         {
-          "x": 24,
-          "y": 44,
+          "x": 25,
+          "y": 45,
           "w": 3
         },
         {
-          "x": 17,
-          "y": 38,
+          "x": 18,
+          "y": 39,
           "w": 3
         }
       ]
@@ -165,16 +165,16 @@
       "num": "7A",
       "name": "PHÒNG RIÊNG 1 (CEO)",
       "sub": "Executive Suite 01",
-      "x": 80,
-      "y": 13,
+      "x": 81,
+      "y": 14,
       "w": 13,
       "h": 13,
       "isDetailedPixelArt": true,
       "accent": "#c2410c",
       "doors": [
         {
-          "x": 85,
-          "y": 26,
+          "x": 86,
+          "y": 27,
           "w": 3
         }
       ]
@@ -184,16 +184,16 @@
       "num": "7B",
       "name": "PHÒNG RIÊNG 2 (DIRECTOR)",
       "sub": "Executive Suite 02",
-      "x": 97,
-      "y": 13,
+      "x": 98,
+      "y": 14,
       "w": 13,
       "h": 13,
       "isDetailedPixelArt": true,
       "accent": "#2563eb",
       "doors": [
         {
-          "x": 102,
-          "y": 26,
+          "x": 103,
+          "y": 27,
           "w": 3
         }
       ]
@@ -203,16 +203,16 @@
       "num": "7C",
       "name": "PHÒNG RIÊNG 3 (MANAGER)",
       "sub": "Focus Studio 01",
-      "x": 80,
-      "y": 33,
+      "x": 81,
+      "y": 34,
       "w": 13,
       "h": 13,
       "isDetailedPixelArt": true,
       "accent": "#d97706",
       "doors": [
         {
-          "x": 85,
-          "y": 46,
+          "x": 86,
+          "y": 47,
           "w": 3
         }
       ]
@@ -222,16 +222,16 @@
       "num": "7D",
       "name": "PHÒNG RIÊNG 4 (FOCUS POD)",
       "sub": "Focus Studio 02",
-      "x": 97,
-      "y": 33,
+      "x": 98,
+      "y": 34,
       "w": 13,
       "h": 13,
       "isDetailedPixelArt": true,
       "accent": "#7c3aed",
       "doors": [
         {
-          "x": 102,
-          "y": 46,
+          "x": 103,
+          "y": 47,
           "w": 3
         }
       ]
@@ -241,21 +241,21 @@
       "num": "8",
       "name": "PHÒNG ĐỌC SÁCH & THẢO LUẬN",
       "sub": "Library & Quiet Discussion Room",
-      "x": 80,
-      "y": 52,
+      "x": 81,
+      "y": 53,
       "w": 30,
       "h": 13,
       "isDetailedPixelArt": true,
       "accent": "#334155",
       "doors": [
         {
-          "x": 80,
-          "y": 56,
+          "x": 81,
+          "y": 57,
           "w": 3
         },
         {
-          "x": 93,
-          "y": 52,
+          "x": 94,
+          "y": 53,
           "w": 3
         }
       ]
@@ -265,21 +265,21 @@
       "num": "9",
       "name": "PHÒNG THƯ GIÃN & TIẾP KHÁCH NHỎ",
       "sub": "Quiet Relaxation Room • Acoustic Lounge",
-      "x": 80,
-      "y": 68,
+      "x": 81,
+      "y": 69,
       "w": 30,
       "h": 15,
       "isDetailedPixelArt": true,
       "accent": "#4338ca",
       "doors": [
         {
-          "x": 80,
-          "y": 73,
+          "x": 81,
+          "y": 74,
           "w": 3
         },
         {
-          "x": 93,
-          "y": 68,
+          "x": 94,
+          "y": 69,
           "w": 3
         }
       ]
@@ -289,21 +289,21 @@
       "num": "10",
       "name": "QUẦY PANTRY & CAFE",
       "sub": "Coffee Bar & Beverage Station",
-      "x": 49,
-      "y": 13,
+      "x": 50,
+      "y": 14,
       "w": 10,
       "h": 17,
       "isDetailedPixelArt": true,
       "accent": "#0284c7",
       "doors": [
         {
-          "x": 52,
-          "y": 30,
+          "x": 53,
+          "y": 31,
           "w": 3
         },
         {
-          "x": 59,
-          "y": 20,
+          "x": 60,
+          "y": 21,
           "w": 3
         }
       ]
@@ -313,69 +313,69 @@
       "num": "11",
       "name": "PHÒNG ĂN (CAFETERIA)",
       "sub": "Communal Dining & Lunch Area",
-      "x": 61,
-      "y": 13,
+      "x": 62,
+      "y": 14,
       "w": 11,
       "h": 17,
       "isDetailedPixelArt": true,
       "accent": "#ea580c",
       "doors": [
         {
-          "x": 61,
-          "y": 20,
+          "x": 62,
+          "y": 21,
           "w": 3
         },
         {
-          "x": 64,
-          "y": 30,
+          "x": 65,
+          "y": 31,
           "w": 3
         }
       ]
     }
   ],
   "spawn": {
-    "x": 1920,
-    "y": 2400
+    "x": 1952,
+    "y": 2432
   },
   "railLoop": {
-    "x1": 112,
-    "y1": 112,
-    "x2": 4112,
-    "y2": 3344,
-    "r": 40
+    "x1": 114,
+    "y1": 114,
+    "x2": 4174,
+    "y2": 3406,
+    "r": 76
   },
   "stations": [
     {
       "id": "station_nw",
       "label": "GA TÂY BẮC",
-      "x": 160,
-      "y": 159,
-      "w": 104,
-      "h": 36
+      "x": 179,
+      "y": 183,
+      "w": 136,
+      "h": 42
     },
     {
       "id": "station_ne",
       "label": "GA ĐÔNG BẮC",
-      "x": 3962,
-      "y": 159,
-      "w": 104,
-      "h": 36
+      "x": 3971,
+      "y": 183,
+      "w": 136,
+      "h": 42
     },
     {
       "id": "station_sw",
       "label": "GA TÂY NAM",
-      "x": 160,
-      "y": 3246,
-      "w": 104,
-      "h": 36
+      "x": 179,
+      "y": 3273,
+      "w": 136,
+      "h": 42
     },
     {
       "id": "station_se",
       "label": "GA ĐÔNG NAM",
-      "x": 3962,
-      "y": 3246,
-      "w": 104,
-      "h": 36
+      "x": 3971,
+      "y": 3273,
+      "w": 136,
+      "h": 42
     }
   ]
 }

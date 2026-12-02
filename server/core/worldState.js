@@ -11,7 +11,7 @@ class WorldState {
    */
   findAvailableSpawnPosition(excludeSocketId = null) {
     const TILE = 32;
-    const WORLD_OFFSET_TILES = 6; // +6 tiles margin around expanded campus perimeter
+    const WORLD_OFFSET_TILES = 7; // +7 tiles margin around expanded campus perimeter
     const MIN_SPAWN_DIST = 84; // Khoảng cách tối thiểu 84px (~3 ô) để cả nhân vật lẫn tên không đè lên nhau
     const existingPlayers = Array.from(this.players.values()).filter(p => p.id !== excludeSocketId && !p.isNpc);
 

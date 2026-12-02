@@ -4,12 +4,12 @@ const path = require('path');
 
 const INNER_WIDTH_TILES = 120;
 const INNER_HEIGHT_TILES = 96;
-const PAD_TILES = 6; // +6 tiles margin on all 4 sides for perimeter train loop & 4 corner stations
-const MAP_WIDTH_TILES = INNER_WIDTH_TILES + PAD_TILES * 2;  // 132
-const MAP_HEIGHT_TILES = INNER_HEIGHT_TILES + PAD_TILES * 2; // 108
+const PAD_TILES = 7; // +7 tiles margin on all 4 sides for wide-gauge giant train loop & 4 corner stations
+const MAP_WIDTH_TILES = INNER_WIDTH_TILES + PAD_TILES * 2;  // 134
+const MAP_HEIGHT_TILES = INNER_HEIGHT_TILES + PAD_TILES * 2; // 110
 const TILE_SIZE = 32;
-const CANVAS_WIDTH = MAP_WIDTH_TILES * TILE_SIZE;  // 4224px
-const CANVAS_HEIGHT = MAP_HEIGHT_TILES * TILE_SIZE; // 3456px
+const CANVAS_WIDTH = MAP_WIDTH_TILES * TILE_SIZE;  // 4288px
+const CANVAS_HEIGHT = MAP_HEIGHT_TILES * TILE_SIZE; // 3520px
 
 // Load all sprites from resources/Background/CornerCafe/CornerCafe/sprites as Base64 strings
 const projectRoot = path.join(__dirname, '..');
@@ -450,8 +450,8 @@ const ROOMS = [
         const cobbleImgOuter = sprites['outdoor_cobblestone_pavement'];
         if (cobbleImgOuter) {
           const cobblePatOuter = ctx.createPattern(cobbleImgOuter, 'repeat');
-          const entX = (52.75 + ${PAD_TILES}) * TILE;
-          const entW = 2.5 * TILE;
+          const entX = (52.5 + ${PAD_TILES}) * TILE;
+          const entW = 3.0 * TILE;
           const entY = (94.0 + ${PAD_TILES}) * TILE;
           const entH = OUTER_H - 1.0 * TILE - entY;
           ctx.save();
@@ -463,13 +463,13 @@ const ROOMS = [
           ctx.restore();
         }
 
-        // 2.2 Square Perimeter Railroad Track & 4 Cozy Corner Waiting Stations
+        // 2.2 Wide-Gauge Giant Square Perimeter Railroad Track & 4 Cozy Corner Waiting Stations
         {
-          const rx1 = Math.round(3.5 * TILE);
-          const ry1 = Math.round(3.5 * TILE);
-          const rx2 = Math.round(OUTER_W - 3.5 * TILE);
-          const ry2 = Math.round(OUTER_H - 3.5 * TILE);
-          const cornerR = 40;
+          const rx1 = Math.round(3.55 * TILE);
+          const ry1 = Math.round(3.55 * TILE);
+          const rx2 = Math.round(OUTER_W - 3.55 * TILE);
+          const ry2 = Math.round(OUTER_H - 3.55 * TILE);
+          const cornerR = 76;
           ambientProps.railLoop = { x1: rx1, y1: ry1, x2: rx2, y2: ry2, r: cornerR };
 
           const traceTrackPath = () => {
@@ -486,66 +486,71 @@ const ROOMS = [
             ctx.closePath();
           };
 
-          // Crushed-stone ballast bed
+          // Wide crushed-stone ballast bed (~3 tiles wide)
           ctx.save();
           ctx.lineJoin = 'round';
           ctx.lineCap = 'round';
           traceTrackPath();
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
-          ctx.lineWidth = 52;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+          ctx.lineWidth = 104;
+          ctx.stroke();
+
+          traceTrackPath();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 94;
           ctx.stroke();
 
           traceTrackPath();
           ctx.strokeStyle = '#64748b';
-          ctx.lineWidth = 44;
+          ctx.lineWidth = 84;
           ctx.stroke();
 
           traceTrackPath();
           ctx.strokeStyle = '#788496';
-          ctx.lineWidth = 36;
+          ctx.lineWidth = 70;
           ctx.stroke();
           ctx.restore();
 
-          // Speckled gravel stones along track ballast
+          // Speckled crushed gravel stones along wide track ballast
           ctx.save();
-          for (let gx = rx1; gx <= rx2; gx += 18) {
-            ctx.fillStyle = (gx % 36 === 0) ? '#475569' : '#94a3b8';
-            ctx.fillRect(gx, ry1 - 18 + ((gx * 7) % 9), 3, 2);
-            ctx.fillRect(gx, ry1 + 14 + ((gx * 3) % 7), 3, 2);
-            ctx.fillRect(gx, ry2 - 18 + ((gx * 5) % 9), 3, 2);
-            ctx.fillRect(gx, ry2 + 14 + ((gx * 11) % 7), 3, 2);
+          for (let gx = rx1; gx <= rx2; gx += 16) {
+            ctx.fillStyle = (gx % 32 === 0) ? '#334155' : '#94a3b8';
+            ctx.fillRect(gx, ry1 - 40 + ((gx * 7) % 18), 4, 3);
+            ctx.fillRect(gx, ry1 + 24 + ((gx * 3) % 16), 4, 3);
+            ctx.fillRect(gx, ry2 - 40 + ((gx * 5) % 18), 4, 3);
+            ctx.fillRect(gx, ry2 + 24 + ((gx * 11) % 16), 4, 3);
           }
-          for (let gy = ry1; gy <= ry2; gy += 18) {
-            ctx.fillStyle = (gy % 36 === 0) ? '#475569' : '#94a3b8';
-            ctx.fillRect(rx1 - 18 + ((gy * 7) % 9), gy, 2, 3);
-            ctx.fillRect(rx1 + 14 + ((gy * 3) % 7), gy, 2, 3);
-            ctx.fillRect(rx2 - 18 + ((gy * 5) % 9), gy, 2, 3);
-            ctx.fillRect(rx2 + 14 + ((gy * 11) % 7), gy, 2, 3);
+          for (let gy = ry1; gy <= ry2; gy += 16) {
+            ctx.fillStyle = (gy % 32 === 0) ? '#334155' : '#94a3b8';
+            ctx.fillRect(rx1 - 40 + ((gy * 7) % 18), gy, 3, 4);
+            ctx.fillRect(rx1 + 24 + ((gy * 3) % 16), gy, 3, 4);
+            ctx.fillRect(rx2 - 40 + ((gy * 5) % 18), gy, 3, 4);
+            ctx.fillRect(rx2 + 24 + ((gy * 11) % 16), gy, 3, 4);
           }
           ctx.restore();
 
-          // Wooden railroad ties/sleepers
+          // Heavy hardwood railroad ties/sleepers (72px long x 11px thick)
           const drawTie = (cx, cy, ang) => {
             ctx.save();
             ctx.translate(cx, cy);
             ctx.rotate(ang);
             ctx.fillStyle = '#29170b';
-            ctx.fillRect(-4, -17, 8, 34);
+            ctx.fillRect(-6, -36, 12, 72);
             ctx.fillStyle = '#6b4226';
-            ctx.fillRect(-3, -16, 6, 32);
-            ctx.fillStyle = '#8b5a36';
-            ctx.fillRect(-2.5, -15, 2, 30);
+            ctx.fillRect(-5, -34, 10, 68);
+            ctx.fillStyle = '#925e39';
+            ctx.fillRect(-4, -33, 3, 66);
             ctx.restore();
           };
-          for (let x = rx1 + cornerR; x <= rx2 - cornerR; x += 16) {
+          for (let x = rx1 + cornerR; x <= rx2 - cornerR; x += 24) {
             drawTie(x, ry1, 0);
             drawTie(x, ry2, 0);
           }
-          for (let y = ry1 + cornerR; y <= ry2 - cornerR; y += 16) {
+          for (let y = ry1 + cornerR; y <= ry2 - cornerR; y += 24) {
             drawTie(rx1, y, Math.PI / 2);
             drawTie(rx2, y, Math.PI / 2);
           }
-          // Angled ties smoothly around all 4 rounded corners
+          // Smoothly fanned sleepers around all 4 rounded corners
           const corners = [
             { cx: rx2 - cornerR, cy: ry1 + cornerR, startA: -Math.PI / 2 },
             { cx: rx2 - cornerR, cy: ry2 - cornerR, startA: 0 },
@@ -553,16 +558,16 @@ const ROOMS = [
             { cx: rx1 + cornerR, cy: ry1 + cornerR, startA: Math.PI }
           ];
           corners.forEach(c => {
-            for (let k = 1; k <= 4; k++) {
-              const a = c.startA + (k / 5) * (Math.PI / 2);
+            for (let k = 1; k <= 6; k++) {
+              const a = c.startA + (k / 7) * (Math.PI / 2);
               drawTie(c.cx + Math.cos(a) * cornerR, c.cy + Math.sin(a) * cornerR, a + Math.PI / 2);
             }
           });
 
-          // Twin brushed-steel parallel rails (outer & inner offset +/- 10px)
+          // Wide-Gauge Twin Brushed-Steel Parallel Rails (+/- 21px = 42px wide gauge!)
           const strokeRailOffset = (rOff, color, lw) => {
             const xA = rx1 - rOff, yA = ry1 - rOff, xB = rx2 + rOff, yB = ry2 + rOff;
-            const rad = Math.max(8, cornerR + rOff);
+            const rad = Math.max(10, cornerR + rOff);
             ctx.beginPath();
             ctx.moveTo(xA + rad, yA);
             ctx.lineTo(xB - rad, yA);
@@ -578,123 +583,123 @@ const ROOMS = [
             ctx.lineWidth = lw;
             ctx.stroke();
           };
-          [-10, 10].forEach(off => {
-            strokeRailOffset(off, '#1e293b', 5);
-            strokeRailOffset(off, '#94a3b8', 3);
-            strokeRailOffset(off - 0.8, '#e2e8f0', 1.2);
+          [-21, 21].forEach(off => {
+            strokeRailOffset(off, '#0f172a', 8);
+            strokeRailOffset(off, '#94a3b8', 5);
+            strokeRailOffset(off - 1.2, '#f1f5f9', 2);
           });
 
-          // Main Entrance Wooden Level Crossing Planks at South Track (x=58.5..61.5 tiles)
+          // Wide Main Entrance Timber Level Crossing Planks at South Track
           const crossX = (52.5 + ${PAD_TILES}) * TILE;
           const crossW = 3.0 * TILE;
           ctx.save();
           ctx.fillStyle = '#5c3d28';
-          ctx.fillRect(crossX, ry2 - 14, crossW, 28);
+          ctx.fillRect(crossX, ry2 - 28, crossW, 56);
           ctx.strokeStyle = '#29170b';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(crossX, ry2 - 14, crossW, 28);
-          for (let px = crossX + 6; px < crossX + crossW - 4; px += 10) {
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(crossX, ry2 - 28, crossW, 56);
+          for (let px = crossX + 6; px < crossX + crossW - 4; px += 12) {
             ctx.fillStyle = '#7c5338';
-            ctx.fillRect(px, ry2 - 12, 6, 24);
+            ctx.fillRect(px, ry2 - 25, 8, 50);
           }
-          // Keep rail grooves visible across planks
+          // Keep wide-gauge rail grooves visible across planks
           ctx.fillStyle = '#cbd5e1';
-          ctx.fillRect(crossX, ry2 - 11, crossW, 2.5);
-          ctx.fillRect(crossX, ry2 + 9, crossW, 2.5);
-          // 2 yellow/black warning bollards flanking the crossing
-          [crossX - 10, crossX + crossW + 2].forEach(bxPost => {
+          ctx.fillRect(crossX, ry2 - 22, crossW, 4);
+          ctx.fillRect(crossX, ry2 + 19, crossW, 4);
+          // 2 sturdy striped crossing warning posts flanking the road
+          [crossX - 13, crossX + crossW + 3].forEach(bxPost => {
             ctx.fillStyle = '#0f172a';
-            ctx.fillRect(bxPost, ry2 - 18, 8, 20);
+            ctx.fillRect(bxPost, ry2 - 30, 10, 28);
             ctx.fillStyle = '#facc15';
-            ctx.fillRect(bxPost + 1, ry2 - 16, 6, 6);
+            ctx.fillRect(bxPost + 1.5, ry2 - 28, 7, 8);
             ctx.fillStyle = '#ef4444';
-            ctx.fillRect(bxPost + 1, ry2 - 10, 6, 4);
+            ctx.fillRect(bxPost + 1.5, ry2 - 20, 7, 6);
           });
           ctx.restore();
 
-          // 4 Cozy Corner Waiting Stations (Purely decorative transit stops along inner track corners)
+          // 4 Cozy Enlarged Corner Waiting Stations alongside the wide tracks
           const stations = [
-            { id: 'station_nw', label: 'GA TÂY BẮC', x: Math.round(5.0 * TILE), y: Math.round(4.6 * TILE), facing: 'north' },
-            { id: 'station_ne', label: 'GA ĐÔNG BẮC', x: Math.round(OUTER_W - 8.2 * TILE), y: Math.round(4.6 * TILE), facing: 'north' },
-            { id: 'station_sw', label: 'GA TÂY NAM', x: Math.round(5.0 * TILE), y: Math.round(OUTER_H - 6.7 * TILE), facing: 'south' },
-            { id: 'station_se', label: 'GA ĐÔNG NAM', x: Math.round(OUTER_W - 8.2 * TILE), y: Math.round(OUTER_H - 6.7 * TILE), facing: 'south' }
+            { id: 'station_nw', label: 'GA TÂY BẮC', x: Math.round(5.6 * TILE), y: Math.round(5.3 * TILE), facing: 'north' },
+            { id: 'station_ne', label: 'GA ĐÔNG BẮC', x: Math.round(OUTER_W - 9.9 * TILE), y: Math.round(5.3 * TILE), facing: 'north' },
+            { id: 'station_sw', label: 'GA TÂY NAM', x: Math.round(5.6 * TILE), y: Math.round(OUTER_H - 7.8 * TILE), facing: 'south' },
+            { id: 'station_se', label: 'GA ĐÔNG NAM', x: Math.round(OUTER_W - 9.9 * TILE), y: Math.round(OUTER_H - 7.8 * TILE), facing: 'south' }
           ];
           stations.forEach(st => {
-            const sw = 104, sh = 66;
-            const platY = st.facing === 'north' ? st.y : st.y + 8;
-            const shelterY = st.facing === 'north' ? st.y + 18 : st.y + 10;
+            const sw = 136, sh = 78;
+            const platY = st.facing === 'north' ? st.y : st.y + 10;
+            const shelterY = st.facing === 'north' ? st.y + 20 : st.y + 10;
 
             ctx.save();
             // Ground drop shadow under concrete platform
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
             ctx.beginPath();
-            ctx.roundRect(st.x - 4, platY + 3, sw + 8, sh - 6, 8);
+            ctx.roundRect(st.x - 5, platY + 4, sw + 10, sh - 6, 9);
             ctx.fill();
 
-            // Paved concrete passenger waiting platform
+            // Paved stone passenger platform
             ctx.fillStyle = '#cbd5e1';
             ctx.beginPath();
-            ctx.roundRect(st.x, platY, sw, sh - 10, 6);
+            ctx.roundRect(st.x, platY, sw, sh - 10, 7);
             ctx.fill();
             ctx.strokeStyle = '#475569';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 2.5;
             ctx.stroke();
 
-            // Yellow safety tactile edge strip facing the railroad tracks
+            // Yellow tactile safety line facing tracks
             ctx.fillStyle = '#facc15';
             if (st.facing === 'north') {
-              ctx.fillRect(st.x + 4, platY + 2, sw - 8, 4);
+              ctx.fillRect(st.x + 5, platY + 3, sw - 10, 5);
             } else {
-              ctx.fillRect(st.x + 4, platY + sh - 16, sw - 8, 4);
+              ctx.fillRect(st.x + 5, platY + sh - 18, sw - 10, 5);
             }
 
             // Wooden waiting bench inside shelter
-            const benchY = shelterY + 20;
+            const benchY = shelterY + 24;
             ctx.fillStyle = '#451a03';
-            ctx.fillRect(st.x + 22, benchY, 60, 12);
+            ctx.fillRect(st.x + 26, benchY, 84, 14);
             ctx.fillStyle = '#b45309';
-            ctx.fillRect(st.x + 24, benchY + 2, 56, 8);
+            ctx.fillRect(st.x + 28, benchY + 2, 80, 9);
 
             // Cozy pitched shingle roof canopy + timber posts
             ctx.fillStyle = '#334155';
-            ctx.fillRect(st.x + 12, shelterY + 4, 5, 24);
-            ctx.fillRect(st.x + sw - 17, shelterY + 4, 5, 24);
+            ctx.fillRect(st.x + 14, shelterY + 5, 6, 28);
+            ctx.fillRect(st.x + sw - 20, shelterY + 5, 6, 28);
 
             ctx.fillStyle = '#7f1d1d';
             ctx.beginPath();
-            ctx.roundRect(st.x + 6, shelterY - 6, sw - 12, 24, 5);
+            ctx.roundRect(st.x + 8, shelterY - 7, sw - 16, 28, 6);
             ctx.fill();
             ctx.strokeStyle = '#450a0a';
             ctx.lineWidth = 2;
             ctx.stroke();
             ctx.fillStyle = '#b91c1c';
-            ctx.fillRect(st.x + 10, shelterY - 2, sw - 20, 6);
+            ctx.fillRect(st.x + 12, shelterY - 3, sw - 24, 8);
 
             // Vintage glowing station lamp post on right edge of platform
-            const lx = st.x + sw - 12;
-            const ly = shelterY + 8;
+            const lx = st.x + sw - 14;
+            const ly = shelterY + 10;
             ctx.fillStyle = '#0f172a';
-            ctx.fillRect(lx - 2, ly, 4, 16);
+            ctx.fillRect(lx - 2.5, ly, 5, 18);
             ctx.fillStyle = '#fef08a';
-            ctx.fillRect(lx - 3, ly - 4, 6, 5);
-            ambientProps.stoneLanterns.push({ x: lx - 8, y: ly - 6, w: 16, h: 20, name: 'station_lantern' });
+            ctx.fillRect(lx - 4, ly - 5, 8, 6);
+            ambientProps.stoneLanterns.push({ x: lx - 10, y: ly - 7, w: 20, h: 22, name: 'station_lantern' });
 
             // Crisp Station Signboard Pill
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
             ctx.beginPath();
-            ctx.roundRect(st.x + 14, shelterY - 16, sw - 28, 15, 6);
+            ctx.roundRect(st.x + 20, shelterY - 19, sw - 40, 17, 7);
             ctx.fill();
             ctx.strokeStyle = '#facc15';
-            ctx.lineWidth = 1.2;
+            ctx.lineWidth = 1.4;
             ctx.stroke();
             ctx.fillStyle = '#fef9c3';
-            ctx.font = 'bold 8.5px sans-serif';
+            ctx.font = 'bold 9.5px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(st.label, st.x + sw / 2, shelterY - 8.5);
+            ctx.fillText(st.label, st.x + sw / 2, shelterY - 10.5);
             ctx.restore();
 
-            ambientProps.stations.push({ id: st.id, label: st.label, x: st.x, y: shelterY - 6, w: sw, h: 36 });
+            ambientProps.stations.push({ id: st.id, label: st.label, x: st.x, y: shelterY - 7, w: sw, h: 42 });
           });
         }
 
