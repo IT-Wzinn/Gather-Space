@@ -194,10 +194,50 @@ class AmbientEffectsSystem {
     return { x: this.railLoop.x1, y: this.railLoop.y1, angle: 0 };
   }
 
+  _getTrainConsist() {
+    const S = 2.35; // Imposing giant locomotive & heritage cars matching wide-gauge tracks
+    // 12-unit Grand Express (~1,645 px long): 10 trailing cars (tail-first draw order) + tender + locomotive
+    const carStep = 58 * S;
+    const baseCoach = -106 * S;
+    const trailingSpecs = [
+      { kind: 'caboose', body: '#b91c1c', accent: '#fef08a', hasLights: true, isTail: true },
+      { kind: 'vista',   body: '#0f766e', accent: '#e0f2fe', hasLights: true },
+      { kind: 'coach',   body: '#065f46', accent: '#fef3c7', hasLights: true },
+      { kind: 'coach',   body: '#991b1b', accent: '#fef3c7', hasLights: true },
+      { kind: 'cargo',   body: '#78350f', accent: '#d97706', hasLights: false },
+      { kind: 'coach',   body: '#92400e', accent: '#fef3c7', hasLights: true },
+      { kind: 'dining',  body: '#1e3a8a', accent: '#fde68a', hasLights: true },
+      { kind: 'coach',   body: '#065f46', accent: '#fef3c7', hasLights: true },
+      { kind: 'coach',   body: '#991b1b', accent: '#fef3c7', hasLights: true },
+      { kind: 'vista',   body: '#7c2d12', accent: '#fef3c7', hasLights: true }
+    ];
+    const trailingCount = trailingSpecs.length;
+    const cars = trailingSpecs.map((spec, idx) => ({
+      ...spec,
+      offset: baseCoach - (trailingCount - 1 - idx) * carStep,
+      len: 56,
+      wid: 26
+    }));
+    cars.push(
+      { kind: 'tender', offset: -53 * S, len: 38, wid: 24, hasLights: false },
+      { kind: 'loco', offset: 0, len: 68, wid: 28, hasLights: true }
+    );
+    return { scale: S, cars };
+  }
+
   getTrainHeadPosition() {
     if (!this.railLoop) return null;
     const pt = this._sampleRailLoop(this.trainDist);
     return { ...pt, dist: this.trainDist };
+  }
+
+  getTrainCarPositions() {
+    if (!this.railTotalLen) return [];
+    const { cars } = this._getTrainConsist();
+    return cars.map((car) => {
+      const pt = this._sampleRailLoop(this.trainDist + car.offset);
+      return { x: pt.x, y: pt.y, kind: car.kind };
+    });
   }
 
   _getLocomotiveChimneyPos() {
@@ -693,14 +733,7 @@ class AmbientEffectsSystem {
 
   _renderTrain(ctx, view, t) {
     if (!this.railTotalLen) return;
-    const S = 2.35; // Imposing giant locomotive & heritage coaches matching wide-gauge tracks
-    // Render rear coaches first so locomotive overlaps cleanly at couplers
-    const cars = [
-      { kind: 'coach2', offset: -164 * S, len: 56, wid: 26, body: '#065f46', accent: '#fef3c7' },
-      { kind: 'coach1', offset: -106 * S, len: 56, wid: 26, body: '#991b1b', accent: '#fef3c7' },
-      { kind: 'tender', offset: -53 * S, len: 38, wid: 24 },
-      { kind: 'loco', offset: 0, len: 68, wid: 28 }
-    ];
+    const { scale: S, cars } = this._getTrainConsist();
 
     const applyOrientation = (x, y, rawAng) => {
       const normA = Math.atan2(Math.sin(rawAng), Math.cos(rawAng));
@@ -855,27 +888,92 @@ class AmbientEffectsSystem {
           ctx.arc(wx, 10, 3.5, 0, Math.PI * 2);
           ctx.fill();
         });
+      } else if (car.kind === 'cargo') {
+        // Hardwood Flatcar carrying stacked timber logs & bound cargo crates
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-28, 3, 56, 6);
+        ctx.fillStyle = car.body;
+        ctx.fillRect(-27, 0, 54, 4);
+        // Timber stakes along side
+        ctx.fillStyle = car.accent;
+        [-22, -7, 7, 21].forEach((sx) => ctx.fillRect(sx, -11, 2.2, 13));
+        // Stacked wooden crates & warm timber logs
+        ctx.fillStyle = '#92400e';
+        ctx.beginPath();
+        ctx.roundRect(-20, -10, 17, 10, 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(-20, -10, 17, 10);
+        // Bundled round timber logs on right half
+        [[-5, 0], [-1, 16]].forEach(([ly, lw], li) => {
+          ctx.fillStyle = li === 0 ? '#b45309' : '#78350f';
+          ctx.beginPath();
+          ctx.roundRect(0, -11 + li * 5.5, lw + 18, 5, 2.5);
+          ctx.fill();
+        });
+        [-19, -11, 11, 19].forEach((wx) => {
+          ctx.fillStyle = '#334155';
+          ctx.beginPath();
+          ctx.arc(wx, 10, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
       } else {
-        // Heritage Passenger Coaches with warm glowing windows
+        // Heritage Passenger, Dining, Panoramic Vista, and Red Caboose Tail Cars
         ctx.fillStyle = car.body;
         ctx.beginPath();
         ctx.roundRect(-28, -11, 56, 20, 4);
         ctx.fill();
         ctx.fillStyle = car.accent;
         ctx.fillRect(-27, -7, 54, 10);
+
+        if (car.kind === 'caboose') {
+          // Cupola lookout cabin on top of caboose + twin rear lantern markers
+          ctx.fillStyle = '#7f1d1d';
+          ctx.beginPath();
+          ctx.roundRect(-12, -21, 22, 8, 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(-7, -19, 5, 4);
+          ctx.fillRect(2, -19, 5, 4);
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(-14, -22, 26, 2.5);
+        } else if (car.kind === 'vista') {
+          // Glass sky-dome roof on Vista Observation car
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.roundRect(-18, -19, 36, 7, 3.5);
+          ctx.fill();
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
         // Dark slate arched roof
         ctx.fillStyle = '#1e293b';
         ctx.beginPath();
         ctx.roundRect(-29, -15, 58, 6, 3);
         ctx.fill();
-        // 4 glowing passenger windows
-        for (let w = -21; w <= 15; w += 12) {
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(w, -6, 8, 7);
-          ctx.strokeStyle = '#78350f';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(w, -6, 8, 7);
+
+        // Car windows styled by class
+        if (car.kind === 'dining') {
+          for (let w = -21; w <= 9; w += 16) {
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(w, -6.5, 13, 8);
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(w, -6.5, 13, 8);
+          }
+        } else {
+          for (let w = -21; w <= 15; w += 12) {
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(w, -6, 8, 7);
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(w, -6, 8, 7);
+          }
         }
+
         // Bogie wheels
         [-19, -11, 11, 19].forEach((wx) => {
           ctx.fillStyle = '#334155';
@@ -883,11 +981,13 @@ class AmbientEffectsSystem {
           ctx.arc(wx, 10, 3.5, 0, Math.PI * 2);
           ctx.fill();
         });
-        // Red tail marker lamp on last coach
-        if (car.kind === 'coach2') {
+
+        // Glowing twin red tail marker lamps on the final car
+        if (car.isTail) {
           ctx.fillStyle = '#ef4444';
           ctx.beginPath();
-          ctx.arc(-29, 0, 2.5, 0, Math.PI * 2);
+          ctx.arc(-29, -2, 2.8, 0, Math.PI * 2);
+          ctx.arc(-29, 4, 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1192,15 +1292,16 @@ class AmbientEffectsSystem {
       punchLight(aq.x + aq.w * 0.5, aq.y + aq.h * 0.5, 96, 0.88);
     });
 
-    // Locomotive Headlamp & Lit Coaches illuminate wide tracks during Sunset / Night
+    // Locomotive Headlamp & all Lit Coaches illuminate wide tracks during Sunset / Night
     if (this.railTotalLen) {
-      const S = 2.35;
+      const { scale: S, cars } = this._getTrainConsist();
       const head = this._sampleRailLoop(this.trainDist);
       if (this._inView(head.x - 160, head.y - 160, 320, 320, view, 240)) {
         punchLight(head.x + Math.cos(head.angle) * (65 * S), head.y + Math.sin(head.angle) * (65 * S), 215, 0.96);
       }
-      [-106 * S, -164 * S].forEach((off) => {
-        const cPos = this._sampleRailLoop(this.trainDist + off);
+      cars.forEach((car) => {
+        if (!car.hasLights || car.kind === 'loco') return;
+        const cPos = this._sampleRailLoop(this.trainDist + car.offset);
         if (this._inView(cPos.x - 100, cPos.y - 100, 200, 200, view, 180)) {
           punchLight(cPos.x, cPos.y, 125, 0.85);
         }

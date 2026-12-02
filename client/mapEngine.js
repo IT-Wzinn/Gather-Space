@@ -4498,20 +4498,25 @@ class MapEngine {
       mctx.fill();
     });
 
-    // Moving Train Dot on Minimap
-    if (this.ambientEffects && typeof this.ambientEffects.getTrainHeadPosition === 'function') {
-      const tp = this.ambientEffects.getTrainHeadPosition();
-      if (tp) {
-        const txm = (tp.x / this.mapWidth) * mw;
-        const tym = (tp.y / this.mapHeight) * mh;
+    // Moving Long Train Consist on Minimap
+    if (this.ambientEffects && typeof this.ambientEffects.getTrainCarPositions === 'function') {
+      const cars = this.ambientEffects.getTrainCarPositions();
+      if (cars.length) {
         mctx.save();
-        mctx.fillStyle = '#f59e0b';
-        mctx.beginPath();
-        mctx.arc(txm, tym, 2.8, 0, Math.PI * 2);
-        mctx.fill();
-        mctx.strokeStyle = '#dc2626';
-        mctx.lineWidth = 1;
-        mctx.stroke();
+        cars.forEach((cp) => {
+          const txm = (cp.x / this.mapWidth) * mw;
+          const tym = (cp.y / this.mapHeight) * mh;
+          const isHead = cp.kind === 'loco';
+          mctx.fillStyle = isHead ? '#f59e0b' : (cp.kind === 'caboose' ? '#ef4444' : '#fde68a');
+          mctx.beginPath();
+          mctx.arc(txm, tym, isHead ? 2.9 : 1.7, 0, Math.PI * 2);
+          mctx.fill();
+          if (isHead) {
+            mctx.strokeStyle = '#dc2626';
+            mctx.lineWidth = 1;
+            mctx.stroke();
+          }
+        });
         mctx.restore();
       }
     }
