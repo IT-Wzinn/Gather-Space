@@ -794,11 +794,28 @@
     }
   }
 
+  function goToCreateRoomFlow() {
+    if (typeof window.switchView === 'function') {
+      window.switchView('createRoom');
+    } else {
+      const landing = document.getElementById('landingView');
+      const createView = document.getElementById('createRoomView');
+      if (landing) landing.classList.add('hidden');
+      if (createView) createView.classList.remove('hidden');
+      if (typeof window.onCreateRoomViewOpened === 'function') window.onCreateRoomViewOpened();
+    }
+  }
+
   function wireActions() {
-    ['gsNavCreateBtn', 'gsNavEnterSpaceBtn', 'gsFooterCreateBtn'].forEach((id) => {
+    ['gsNavCreateBtn', 'gsFooterCreateBtn'].forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener('click', () => goToWorkspaceFlow());
+      if (el) el.addEventListener('click', () => goToCreateRoomFlow());
     });
+
+    const enterSpaceBtn = document.getElementById('gsNavEnterSpaceBtn');
+    if (enterSpaceBtn) {
+      enterSpaceBtn.addEventListener('click', () => goToWorkspaceFlow());
+    }
 
     ['gsNavLoginBtn', 'gsFooterGoogleBtn'].forEach((id) => {
       const el = document.getElementById(id);
@@ -836,26 +853,35 @@
     }
   }
 
-  function initLandingThemeToggle(onBurstAt) {
+  function initLandingThemeToggle(onBurstByView = {}) {
     const landingView = document.getElementById('landingView');
-    const toggleBtn = document.getElementById('gsThemeToggleBtn');
-    if (!landingView || !toggleBtn) return;
+    const createRoomView = document.getElementById('createRoomView');
+    const views = [landingView, createRoomView].filter(Boolean);
+    const toggleBtns = [
+      document.getElementById('gsThemeToggleBtn'),
+      document.getElementById('crThemeToggleBtn')
+    ].filter(Boolean);
+    if (!views.length || !toggleBtns.length) return;
 
-    const applyTheme = (isDark, animate = false) => {
-      landingView.classList.toggle('gs-dark', isDark);
-      toggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
-      toggleBtn.title = isDark ? 'Switch to Light mode' : 'Switch to Dark mode';
+    const applyTheme = (isDark, animateBtn = null) => {
+      views.forEach((v) => v.classList.toggle('gs-dark', isDark));
+      toggleBtns.forEach((btn) => {
+        btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        btn.title = isDark ? 'Switch to Light mode' : 'Switch to Dark mode';
+      });
       try {
         localStorage.setItem('gs_landing_theme', isDark ? 'dark' : 'light');
       } catch (_) {}
 
-      if (animate) {
-        toggleBtn.classList.remove('is-pulsing');
-        void toggleBtn.offsetWidth;
-        toggleBtn.classList.add('is-pulsing');
-        const rect = toggleBtn.getBoundingClientRect();
-        if (typeof onBurstAt === 'function') {
-          onBurstAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 22);
+      if (animateBtn) {
+        animateBtn.classList.remove('is-pulsing');
+        void animateBtn.offsetWidth;
+        animateBtn.classList.add('is-pulsing');
+        const rect = animateBtn.getBoundingClientRect();
+        const hostView = views.find((v) => !v.classList.contains('hidden'));
+        const burstFn = hostView && onBurstByView[hostView.id];
+        if (typeof burstFn === 'function') {
+          burstFn(rect.left + rect.width / 2, rect.top + rect.height / 2, 22);
         }
       }
     };
@@ -864,10 +890,13 @@
     try {
       savedDark = localStorage.getItem('gs_landing_theme') === 'dark';
     } catch (_) {}
-    applyTheme(savedDark, false);
+    applyTheme(savedDark, null);
 
-    toggleBtn.addEventListener('click', () => {
-      applyTheme(!landingView.classList.contains('gs-dark'), true);
+    toggleBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const currentlyDark = views[0].classList.contains('gs-dark');
+        applyTheme(!currentlyDark, btn);
+      });
     });
   }
 
@@ -914,11 +943,8 @@
     revealTargets.forEach((el) => io.observe(el));
   }
 
-  function initCursorEffects() {
-    const landingView = document.getElementById('landingView');
-    const bgCanvas = document.getElementById('gsCursorFxCanvas');
-    const fgCanvas = document.getElementById('gsCursorSparksCanvas');
-    if (!landingView || !bgCanvas || !fgCanvas) return null;
+  function initCursorEffects(viewEl, bgCanvas, fgCanvas) {
+    if (!viewEl || !bgCanvas || !fgCanvas) return null;
 
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reducedMotion) return null;
@@ -942,8 +968,8 @@
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = landingView.clientWidth || window.innerWidth;
-      height = landingView.clientHeight || window.innerHeight;
+      width = viewEl.clientWidth || window.innerWidth;
+      height = viewEl.clientHeight || window.innerHeight;
       [bgCanvas, fgCanvas].forEach((cv) => {
         cv.width = Math.floor(width * dpr);
         cv.height = Math.floor(height * dpr);
@@ -993,7 +1019,7 @@
     let lastSpawnDistX = pointer.x;
     let lastSpawnDistY = pointer.y;
 
-    landingView.addEventListener('pointermove', (e) => {
+    viewEl.addEventListener('pointermove', (e) => {
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.active = true;
@@ -1012,7 +1038,7 @@
         lastSpawnDistY = pointer.y;
       }
 
-      const scrollY = landingView.scrollTop || 0;
+      const scrollY = viewEl.scrollTop || 0;
       const col = Math.floor(pointer.x / GRID_SIZE);
       const row = Math.floor((pointer.y + scrollY) / GRID_SIZE);
       touchCell(col, row, 0.72, hue);
@@ -1022,11 +1048,11 @@
       touchCell(col, row - 1, 0.28, (hue + 290) % 360);
     }, { passive: true });
 
-    landingView.addEventListener('pointerdown', (e) => {
+    viewEl.addEventListener('pointerdown', (e) => {
       spawnBurst(e.clientX, e.clientY, 18);
     }, { passive: true });
 
-    landingView.addEventListener('pointerleave', () => {
+    viewEl.addEventListener('pointerleave', () => {
       pointer.active = false;
     }, { passive: true });
 
@@ -1038,9 +1064,12 @@
 
     const tick = (now) => {
       requestAnimationFrame(tick);
-      if (document.hidden || landingView.classList.contains('hidden')) {
+      if (document.hidden || viewEl.classList.contains('hidden')) {
         lastTs = now;
         return;
+      }
+      if (bgCanvas.width === 0 || bgCanvas.height === 0 || width !== viewEl.clientWidth) {
+        resize();
       }
 
       const dt = Math.min((now - lastTs) / 1000, 0.05);
@@ -1064,8 +1093,8 @@
         }
       }
 
-      const isDark = landingView.classList.contains('gs-dark');
-      const scrollY = landingView.scrollTop || 0;
+      const isDark = viewEl.classList.contains('gs-dark');
+      const scrollY = viewEl.scrollTop || 0;
 
       // 1. Background Grid Square Highlighter & Soft Rainbow Spotlight
       bgCtx.clearRect(0, 0, width, height);
@@ -1256,7 +1285,7 @@
     if (enterBtn) {
       enterBtn.addEventListener('click', () => {
         closePopup();
-        goToWorkspaceFlow();
+        goToCreateRoomFlow();
       });
     }
 
@@ -1267,6 +1296,372 @@
     });
   }
 
+  function initCreateRoomView(crCursorFx) {
+    const createView = document.getElementById('createRoomView');
+    const form = document.getElementById('crRoomForm');
+    if (!createView || !form) return;
+
+    const PRESET_META = {
+      boardroom: { label: 'Grand Meeting Hall', desc: 'Conference · Whiteboard & HD Screen Share' },
+      coworking: { label: 'Co-working Hub', desc: 'Open Floor · Proximity Audio' },
+      cafe: { label: 'Pantry & Cafe Lounge', desc: 'Social Lounge · Coffee & Demo' },
+      zen: { label: 'Zen Koi Garden', desc: 'Relaxed Outdoor · 1-on-1 Sync' }
+    };
+
+    const state = {
+      name: 'Q4 Architecture Sync',
+      slug: 'q4-architecture-sync',
+      slugManual: false,
+      preset: 'boardroom',
+      privacy: 'public',
+      passcode: '',
+      maxParticipants: 15,
+      tools: { whiteboard: true, proximity: true, calendar: true }
+    };
+
+    const slugify = (raw) => String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/gi, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48);
+
+    const nameInput = document.getElementById('crRoomNameInput');
+    const slugInput = document.getElementById('crRoomSlugInput');
+    const copyBtn = document.getElementById('crCopyLinkBtn');
+    const copyToast = document.getElementById('crCopyToast');
+    const passcodeWrap = document.getElementById('crPasscodeWrap');
+    const passcodeInput = document.getElementById('crPasscodeInput');
+    const alertBox = document.getElementById('crFormAlert');
+    const submitBtn = document.getElementById('crSubmitBtn');
+    const presetHint = document.getElementById('crPresetStatusHint');
+
+    // Preview elements
+    const prevStage = document.getElementById('crPreviewStage');
+    const prevPopup = document.getElementById('crPreviewPopup');
+    const prevPopupText = document.getElementById('crPreviewPopupText');
+    const prevSlugLabel = document.getElementById('crPrevSlugLabel');
+    const prevPresetTag = document.getElementById('crPrevPresetTag');
+    const prevTitle = document.getElementById('crPrevTitle');
+    const prevPrivacy = document.getElementById('crPrevPrivacy');
+    const prevCapacity = document.getElementById('crPrevCapacity');
+    const prevInviteUrl = document.getElementById('crPrevInviteUrl');
+    const miniProxRing = document.getElementById('crMiniProximityRing');
+    const miniWbCard = document.getElementById('crMiniWbCard');
+    const miniCalChip = document.getElementById('crMiniCalChip');
+    const savedListEl = document.getElementById('crSavedRoomsList');
+    const savedCountEl = document.getElementById('crSavedRoomsCount');
+
+    const popPreviewToast = (msg) => {
+      if (!prevPopup || !prevPopupText) return;
+      prevPopupText.textContent = msg;
+      prevPopup.classList.remove('is-pop');
+      void prevPopup.offsetWidth;
+      prevPopup.classList.add('is-pop');
+    };
+
+    const showAlert = (msg) => {
+      if (!alertBox) return;
+      if (!msg) {
+        alertBox.classList.add('hidden');
+        alertBox.textContent = '';
+        return;
+      }
+      alertBox.textContent = msg;
+      alertBox.classList.remove('hidden');
+    };
+
+    const syncPreview = () => {
+      const safeName = state.name.trim() || 'Untitled Meeting Room';
+      const safeSlug = state.slug.trim() || slugify(safeName) || 'meeting-room';
+      const presetInfo = PRESET_META[state.preset] || PRESET_META.boardroom;
+
+      if (prevTitle) prevTitle.textContent = safeName;
+      if (prevSlugLabel) prevSlugLabel.textContent = `/${safeSlug}`;
+      if (prevInviteUrl) prevInviteUrl.textContent = `/?room=${safeSlug}`;
+      if (prevPresetTag) prevPresetTag.textContent = presetInfo.label;
+      if (presetHint) presetHint.textContent = `${presetInfo.label} selected`;
+
+      if (prevStage) {
+        prevStage.classList.remove('cr-theme-boardroom', 'cr-theme-coworking', 'cr-theme-cafe', 'cr-theme-zen');
+        prevStage.classList.add(`cr-theme-${state.preset}`);
+      }
+
+      if (prevPrivacy) {
+        const isLocked = state.privacy === 'locked';
+        prevPrivacy.textContent = isLocked ? 'Locked / Passcode' : 'Public Space';
+        prevPrivacy.classList.toggle('is-locked', isLocked);
+      }
+
+      if (prevCapacity) {
+        prevCapacity.textContent = `Up to ${state.maxParticipants} members`;
+      }
+
+      if (miniWbCard) miniWbCard.classList.toggle('is-off', !state.tools.whiteboard);
+      if (miniProxRing) miniProxRing.classList.toggle('is-off', !state.tools.proximity);
+      if (miniCalChip) miniCalChip.classList.toggle('is-off', !state.tools.calendar);
+
+      document.querySelectorAll('#crPrevToolsRow [data-prev-tool]').forEach((tag) => {
+        const k = tag.dataset.prevTool;
+        tag.classList.toggle('is-off', !state.tools[k]);
+      });
+    };
+
+    const DEFAULT_ROOM_EN = {
+      reception: { name: 'Reception Lobby', topic: 'Welcome plaza for new members' },
+      central_lounge: { name: 'Central Lounge', topic: 'Social lounge & casual team chat' },
+      open_workspace: { name: 'Co-working Hub', topic: 'Agile team collaboration workspace' },
+      large_boardroom: { name: 'Grand Meeting Hall', topic: 'Executive meetings & project demos' },
+      small_meeting: { name: 'Quiet Focus Room', topic: 'Focused 1-on-1 technical syncs' },
+      library_room: { name: 'Quiet Library', topic: 'Deep work & technical reading' }
+    };
+
+    const loadSavedRooms = () => {
+      if (!savedListEl) return;
+      fetch('/api/rooms')
+        .then((r) => r.json())
+        .then((data) => {
+          const rooms = Array.isArray(data?.rooms) ? data.rooms : [];
+          const sorted = [...rooms].sort((a, b) => {
+            if (Boolean(b.custom) !== Boolean(a.custom)) return b.custom ? 1 : -1;
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          });
+          if (savedCountEl) {
+            savedCountEl.textContent = `${sorted.length} ${sorted.length === 1 ? 'room' : 'rooms'}`;
+          }
+          savedListEl.innerHTML = '';
+          sorted.forEach((rm) => {
+            const row = document.createElement('div');
+            row.className = 'cr-saved-item';
+            const enFallback = DEFAULT_ROOM_EN[rm.id];
+            const displayName = rm.custom ? rm.name : ((enFallback && enFallback.name) || rm.name);
+            const presetLabel = (PRESET_META[rm.preset] && PRESET_META[rm.preset].label) || (enFallback && enFallback.topic) || rm.topic || 'Campus Zone';
+            const capText = rm.maxParticipants ? ` · Max ${rm.maxParticipants}` : '';
+            const lockText = rm.hasPasscode || rm.privacy === 'locked' ? ' · Locked' : '';
+
+            const info = document.createElement('div');
+            info.className = 'cr-saved-item-info';
+            const strong = document.createElement('strong');
+            strong.textContent = displayName;
+            const span = document.createElement('span');
+            span.textContent = `${presetLabel}${capText}${lockText}`;
+            info.append(strong, span);
+
+            const joinBtn = document.createElement('button');
+            joinBtn.type = 'button';
+            joinBtn.className = 'gs-btn gs-btn-ghost cr-saved-join-btn';
+            joinBtn.textContent = 'Join ->';
+            joinBtn.addEventListener('click', () => goToWorkspaceFlow(displayName));
+
+            row.append(info, joinBtn);
+            savedListEl.appendChild(row);
+          });
+        })
+        .catch(() => {});
+    };
+
+    window.onCreateRoomViewOpened = () => {
+      syncPreview();
+      loadSavedRooms();
+      popPreviewToast(`Ready to launch • ${(PRESET_META[state.preset] || PRESET_META.boardroom).label}`);
+    };
+
+    if (nameInput) {
+      nameInput.addEventListener('input', () => {
+        state.name = nameInput.value;
+        if (!state.slugManual) {
+          state.slug = slugify(state.name) || 'meeting-room';
+          if (slugInput) slugInput.value = state.slug;
+        }
+        showAlert('');
+        syncPreview();
+      });
+    }
+
+    if (slugInput) {
+      slugInput.addEventListener('input', () => {
+        const cleaned = slugify(slugInput.value);
+        state.slugManual = slugInput.value.trim().length > 0;
+        state.slug = cleaned;
+        syncPreview();
+      });
+    }
+
+    if (copyBtn) {
+      let toastTimer = null;
+      copyBtn.addEventListener('click', () => {
+        const safeSlug = state.slug.trim() || slugify(state.name) || 'meeting-room';
+        const inviteUrl = `${window.location.origin}/?room=${safeSlug}`;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(inviteUrl).catch(() => {});
+        }
+        if (copyToast) {
+          copyToast.classList.remove('hidden');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => copyToast.classList.add('hidden'), 2400);
+        }
+        popPreviewToast('Invite link copied!');
+        if (crCursorFx && typeof crCursorFx.spawnBurst === 'function') {
+          const r = copyBtn.getBoundingClientRect();
+          crCursorFx.spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 16);
+        }
+      });
+    }
+
+    document.querySelectorAll('.cr-preset-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const preset = card.dataset.preset;
+        if (!PRESET_META[preset]) return;
+        state.preset = preset;
+        document.querySelectorAll('.cr-preset-card').forEach((el) => {
+          const active = el === card;
+          el.classList.toggle('active', active);
+          el.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+        syncPreview();
+        popPreviewToast(`Template: ${PRESET_META[preset].label}`);
+      });
+    });
+
+    document.querySelectorAll('.cr-seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.privacy === 'locked' ? 'locked' : 'public';
+        state.privacy = mode;
+        document.querySelectorAll('.cr-seg-btn').forEach((el) => {
+          const active = el === btn;
+          el.classList.toggle('active', active);
+          el.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+        const isLocked = mode === 'locked';
+        if (passcodeWrap) {
+          passcodeWrap.classList.toggle('collapsed', !isLocked);
+          passcodeWrap.setAttribute('aria-hidden', isLocked ? 'false' : 'true');
+        }
+        showAlert('');
+        syncPreview();
+        popPreviewToast(isLocked ? 'Passcode lock enabled' : 'Open public access enabled');
+      });
+    });
+
+    if (passcodeInput) {
+      passcodeInput.addEventListener('input', () => {
+        state.passcode = passcodeInput.value;
+        showAlert('');
+      });
+    }
+
+    document.querySelectorAll('.cr-tool-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const tool = chip.dataset.tool;
+        if (!(tool in state.tools)) return;
+        state.tools[tool] = !state.tools[tool];
+        chip.classList.toggle('active', state.tools[tool]);
+        chip.setAttribute('aria-pressed', state.tools[tool] ? 'true' : 'false');
+        syncPreview();
+        popPreviewToast(`${chip.textContent.trim()} ${state.tools[tool] ? 'enabled' : 'disabled'}`);
+      });
+    });
+
+    document.querySelectorAll('.cr-cap-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        const cap = Number(pill.dataset.cap) || 15;
+        state.maxParticipants = cap;
+        document.querySelectorAll('.cr-cap-pill').forEach((el) => {
+          const active = el === pill;
+          el.classList.toggle('active', active);
+          el.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+        syncPreview();
+        popPreviewToast(`Capacity set to ${cap} members`);
+      });
+    });
+
+    const backButtons = [
+      document.getElementById('crBackHomeBtn'),
+      document.getElementById('crNavBackBtn'),
+      document.getElementById('crBrandBackLink')
+    ].filter(Boolean);
+    backButtons.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof window.switchView === 'function') {
+          window.switchView('landing');
+        }
+      });
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = state.name.trim();
+      if (!name) {
+        showAlert('Please enter a room name before launching.');
+        if (nameInput) nameInput.focus();
+        return;
+      }
+      if (state.privacy === 'locked' && !state.passcode.trim()) {
+        showAlert('Please enter a passcode for your locked room.');
+        if (passcodeInput) passcodeInput.focus();
+        return;
+      }
+
+      showAlert('');
+      const submitLabel = submitBtn?.querySelector('.gs-btn-label');
+      const prevLbl = submitLabel ? submitLabel.textContent : '';
+      if (submitBtn) submitBtn.disabled = true;
+      if (submitLabel) submitLabel.textContent = 'Creating Room...';
+
+      try {
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name,
+            slug: state.slug.trim() || slugify(name),
+            preset: state.preset,
+            privacy: state.privacy,
+            passcode: state.passcode,
+            tools: state.tools,
+            maxParticipants: state.maxParticipants
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || data.status !== 'ok') {
+          showAlert((data && data.message) || 'Failed to create room. Please try again.');
+          return;
+        }
+        window.currentCreatedRoom = data.room;
+        loadSavedRooms();
+        popPreviewToast(`Room "${data.room.name}" created!`);
+        goToWorkspaceFlow(data.room.name);
+      } catch (_) {
+        showAlert('Network error while saving room. Please check your connection.');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        if (submitLabel && prevLbl) submitLabel.textContent = prevLbl;
+      }
+    });
+
+    syncPreview();
+    loadSavedRooms();
+  }
+
+  function applyInviteParamIfPresent() {
+    try {
+      const slug = new URLSearchParams(window.location.search).get('room');
+      if (!slug || !slug.trim()) return;
+      fetch(`/api/rooms/${encodeURIComponent(slug.trim())}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const roomName = (data && data.room && data.room.name) || slug.trim();
+          window.currentCreatedRoom = (data && data.room) || { slug: slug.trim(), name: roomName };
+          goToWorkspaceFlow(roomName);
+        })
+        .catch(() => goToWorkspaceFlow(slug.trim()));
+    } catch (_) {}
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('landingMapCanvas');
     const zoneLabelEl = document.getElementById('gsMapZoneLabel');
@@ -1274,10 +1669,25 @@
     window.landingOfficeSim = officeSim;
     if (officeSim) officeSim.start();
 
-    const cursorFx = initCursorEffects();
-    initLandingThemeToggle(cursorFx ? cursorFx.spawnBurst : null);
+    const landingEl = document.getElementById('landingView');
+    const createRoomEl = document.getElementById('createRoomView');
+    const landingCursorFx = initCursorEffects(
+      landingEl,
+      document.getElementById('gsCursorFxCanvas'),
+      document.getElementById('gsCursorSparksCanvas')
+    );
+    const crCursorFx = initCursorEffects(
+      createRoomEl,
+      document.getElementById('crCursorFxCanvas'),
+      document.getElementById('crCursorSparksCanvas')
+    );
+    initLandingThemeToggle({
+      landingView: landingCursorFx ? landingCursorFx.spawnBurst : null,
+      createRoomView: crCursorFx ? crCursorFx.spawnBurst : null
+    });
     initInteractiveMotion();
     initPopupInteractions();
+    initCreateRoomView(crCursorFx);
 
     initLandingShowcaseTabs(officeSim);
     initCapabilitiesMatrix();
@@ -1290,6 +1700,7 @@
     });
     window.addEventListener('pointerdown', ensureAllVideosPlaying, { once: true, passive: true });
     syncLandingAuthState(window.currentAuthUser || null);
+    applyInviteParamIfPresent();
 
     window.onLandingAuthChanged = (user) => {
       syncLandingAuthState(user);

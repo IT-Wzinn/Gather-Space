@@ -1230,6 +1230,7 @@ let activeDropdown = null;
 
 // DOM Elements - Screens
 const landingView = document.getElementById('landingView');
+const createRoomView = document.getElementById('createRoomView');
 const prejoinView = document.getElementById('prejoinView');
 const officeView = document.getElementById('officeView');
 const chatView = document.getElementById('chatView');
@@ -2040,6 +2041,7 @@ function setupPanelCollapse() {
 function switchView(viewName) {
   // Hide all screens
   if (landingView) landingView.classList.add('hidden');
+  if (createRoomView) createRoomView.classList.add('hidden');
   if (prejoinView) prejoinView.classList.add('hidden');
   if (officeView) officeView.classList.add('hidden');
   if (chatView) chatView.classList.add('hidden');
@@ -2058,6 +2060,11 @@ function switchView(viewName) {
 
   if (viewName === 'landing') {
     if (landingView) landingView.classList.remove('hidden');
+  } else if (viewName === 'createRoom') {
+    if (createRoomView) createRoomView.classList.remove('hidden');
+    if (typeof window.onCreateRoomViewOpened === 'function') {
+      window.onCreateRoomViewOpened();
+    }
   } else if (viewName === 'office') {
     if (officeView) officeView.classList.remove('hidden');
     if (window.mapEngineInstance) {

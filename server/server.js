@@ -67,6 +67,27 @@ app.get('/api/rooms', (req, res) => {
   });
 });
 
+app.get('/api/rooms/:slug', (req, res) => {
+  const room = db.getRoom(req.params.slug);
+  if (!room) {
+    return res.status(404).json({ status: 'error', message: 'Meeting room not found.' });
+  }
+  return res.json({ status: 'ok', room });
+});
+
+app.post('/api/rooms', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  if (!name) {
+    return res.status(400).json({ status: 'error', message: 'Room name is required.' });
+  }
+  if (body.privacy === 'locked' && !String(body.passcode || '').trim()) {
+    return res.status(400).json({ status: 'error', message: 'Passcode is required for a locked room.' });
+  }
+  const room = db.createRoom(body);
+  return res.status(201).json({ status: 'ok', room });
+});
+
 // Google OAuth 2.0 & GIS Token & Signed Session Auth routes
 registerAuthRoutes(app);
 

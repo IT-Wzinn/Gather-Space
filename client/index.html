@@ -585,6 +585,268 @@
   </div>
 
   <!-- ========================================================
+       0B. CREATE MEETING ROOM VIEW (Studio Room Builder)
+       ======================================================== -->
+  <div id="createRoomView" class="view-screen hidden">
+    <div class="gs-ambient-orbs" aria-hidden="true">
+      <span class="gs-ambient-orb gs-orb-1"></span>
+      <span class="gs-ambient-orb gs-orb-2"></span>
+      <span class="gs-ambient-orb gs-orb-3"></span>
+    </div>
+    <canvas id="crCursorFxCanvas" class="gs-cursor-fx" aria-hidden="true"></canvas>
+    <canvas id="crCursorSparksCanvas" class="gs-cursor-sparks" aria-hidden="true"></canvas>
+
+    <header class="gs-navbar" id="crNavbar">
+      <div class="gs-navbar-inner">
+        <a href="#landing" id="crBrandBackLink" class="gs-brand">
+          <span class="gs-brand-mark">
+            <img src="assets/favicon.png" alt="Gather Space">
+          </span>
+          <span class="gs-brand-name">Gather Space</span>
+        </a>
+
+        <div class="cr-nav-crumb" aria-label="Current workspace flow">
+          <span class="gs-popup-pulse-dot" aria-hidden="true"></span>
+          <span>Room Builder Studio</span>
+        </div>
+
+        <div class="gs-nav-actions">
+          <a href="https://github.com/IT-Wzinn/Gather-Space" target="_blank" rel="noopener noreferrer" class="gs-icon-btn gs-github-btn" title="View source code on GitHub" aria-label="Gather Space GitHub">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+            </svg>
+          </a>
+
+          <button type="button" id="crThemeToggleBtn" class="gs-theme-toggle" aria-label="Toggle Light and Dark mode" aria-pressed="false" title="Switch to Dark mode">
+            <span class="gs-theme-icon-wrap" aria-hidden="true">
+              <svg class="gs-sun-moon-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle class="gs-sun-core" cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>
+                <g class="gs-sun-rays">
+                  <line x1="12" y1="2" x2="12" y2="4.2"/>
+                  <line x1="12" y1="19.8" x2="12" y2="22"/>
+                  <line x1="4.22" y1="4.22" x2="5.78" y2="5.78"/>
+                  <line x1="18.22" y1="18.22" x2="19.78" y2="19.78"/>
+                  <line x1="2" y1="12" x2="4.2" y2="12"/>
+                  <line x1="19.8" y1="12" x2="22" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.78" y2="18.22"/>
+                  <line x1="18.22" y1="5.78" x2="19.78" y2="4.22"/>
+                </g>
+                <path class="gs-moon-crescent" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="currentColor" stroke="none"/>
+              </svg>
+            </span>
+          </button>
+
+          <button type="button" id="crNavBackBtn" class="gs-btn gs-btn-ghost">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            <span class="gs-btn-label">Back to Home</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="cr-main">
+      <section class="cr-hero">
+        <div class="gs-container">
+          <div class="cr-grid">
+            <!-- LEFT: SMART ROOM CONFIGURATION FORM -->
+            <form id="crRoomForm" class="cr-form-card gs-enter-1" novalidate>
+              <div class="cr-form-head">
+                <span class="cr-eyebrow-pill">Instant Spatial Setup</span>
+                <h1 class="cr-title">Create your <span class="gs-title-accent">meeting</span> room</h1>
+                <p class="cr-subtitle">Configure your floorplan template, security lock, and real-time collaboration tools—ready to launch in seconds.</p>
+              </div>
+
+              <!-- 1. Room Name & Space Slug -->
+              <div class="cr-field-group">
+                <label class="cr-label" for="crRoomNameInput">Room Name</label>
+                <input type="text" id="crRoomNameInput" class="cr-input" maxlength="64" value="Q4 Architecture Sync" placeholder="e.g. Sprint Planning Hub" required autocomplete="off">
+              </div>
+
+              <div class="cr-field-group">
+                <div class="cr-label-row">
+                  <label class="cr-label" for="crRoomSlugInput">Space Code &amp; Invite Link</label>
+                  <span id="crCopyToast" class="cr-inline-popup hidden" role="status">Invite link copied!</span>
+                </div>
+                <div class="cr-slug-row">
+                  <span class="cr-slug-prefix" id="crSlugPrefix">/?room=</span>
+                  <input type="text" id="crRoomSlugInput" class="cr-slug-input" maxlength="48" value="q4-architecture-sync" placeholder="q4-architecture-sync" autocomplete="off">
+                  <button type="button" id="crCopyLinkBtn" class="gs-btn gs-btn-ghost cr-copy-btn" title="Copy shareable invite URL">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Copy Link</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 2. Campus Map Preset Cards -->
+              <div class="cr-field-group">
+                <div class="cr-label-row">
+                  <span class="cr-label">Campus Map Template</span>
+                  <span class="cr-label-hint" id="crPresetStatusHint">Grand Meeting Hall selected</span>
+                </div>
+                <div class="cr-preset-grid" role="radiogroup" aria-label="Campus Map Template">
+                  <button type="button" class="cr-preset-card active" data-preset="boardroom" role="radio" aria-checked="true">
+                    <span class="cr-preset-icon" aria-hidden="true">🏛️</span>
+                    <span class="cr-preset-copy">
+                      <strong>Grand Meeting Hall</strong>
+                      <span>Whiteboard &amp; HD Screen Share</span>
+                    </span>
+                  </button>
+                  <button type="button" class="cr-preset-card" data-preset="coworking" role="radio" aria-checked="false">
+                    <span class="cr-preset-icon" aria-hidden="true">💻</span>
+                    <span class="cr-preset-copy">
+                      <strong>Co-working Hub</strong>
+                      <span>Open floor &amp; Proximity Audio</span>
+                    </span>
+                  </button>
+                  <button type="button" class="cr-preset-card" data-preset="cafe" role="radio" aria-checked="false">
+                    <span class="cr-preset-icon" aria-hidden="true">☕</span>
+                    <span class="cr-preset-copy">
+                      <strong>Pantry &amp; Cafe Lounge</strong>
+                      <span>Casual social &amp; coffee chat</span>
+                    </span>
+                  </button>
+                  <button type="button" class="cr-preset-card" data-preset="zen" role="radio" aria-checked="false">
+                    <span class="cr-preset-icon" aria-hidden="true">🌸</span>
+                    <span class="cr-preset-copy">
+                      <strong>Zen Koi Garden</strong>
+                      <span>Relaxed orchard for 1-on-1 sync</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 3. Room Settings (Privacy, Collaboration Tools, Capacity) -->
+              <div class="cr-settings-box">
+                <div class="cr-setting-row">
+                  <span class="cr-label">Room Privacy</span>
+                  <div class="cr-segmented" role="radiogroup" aria-label="Room Privacy">
+                    <button type="button" class="cr-seg-btn active" data-privacy="public" aria-checked="true">Public Space</button>
+                    <button type="button" class="cr-seg-btn" data-privacy="locked" aria-checked="false">Locked / Passcode</button>
+                  </div>
+                </div>
+
+                <div id="crPasscodeWrap" class="cr-passcode-wrap collapsed" aria-hidden="true">
+                  <label class="cr-label" for="crPasscodeInput">Room Passcode</label>
+                  <input type="password" id="crPasscodeInput" class="cr-input" maxlength="32" placeholder="Enter access passcode..." autocomplete="off">
+                </div>
+
+                <div class="cr-setting-row cr-setting-col">
+                  <span class="cr-label">Collaboration Tools</span>
+                  <div class="cr-tools-row">
+                    <button type="button" class="cr-tool-chip active" data-tool="whiteboard" aria-pressed="true">Shared Whiteboard</button>
+                    <button type="button" class="cr-tool-chip active" data-tool="proximity" aria-pressed="true">Proximity Audio</button>
+                    <button type="button" class="cr-tool-chip active" data-tool="calendar" aria-pressed="true">Calendar Sync</button>
+                  </div>
+                </div>
+
+                <div class="cr-setting-row">
+                  <span class="cr-label">Max Participants</span>
+                  <div class="cr-cap-pills" role="radiogroup" aria-label="Max Participants">
+                    <button type="button" class="cr-cap-pill" data-cap="5" aria-checked="false">5</button>
+                    <button type="button" class="cr-cap-pill active" data-cap="15" aria-checked="true">15</button>
+                    <button type="button" class="cr-cap-pill" data-cap="50" aria-checked="false">50</button>
+                    <button type="button" class="cr-cap-pill" data-cap="100" aria-checked="false">100</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="crFormAlert" class="cr-form-alert hidden" role="alert"></div>
+
+              <!-- 4. Primary CTAs -->
+              <div class="cr-actions-row">
+                <button type="submit" id="crSubmitBtn" class="gs-btn gs-btn-primary gs-btn-lg cr-submit-btn">
+                  <span class="gs-btn-label">Create &amp; Launch Room</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                </button>
+                <button type="button" id="crBackHomeBtn" class="gs-btn gs-btn-ghost gs-btn-lg">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                  <span class="gs-btn-label">Back to Home</span>
+                </button>
+              </div>
+            </form>
+
+            <!-- RIGHT: LIVE INTERACTIVE ROOM CARD PREVIEW -->
+            <div class="cr-preview-col gs-enter-2">
+              <div class="gs-showcase-frame cr-preview-frame" id="crPreviewFrame">
+                <div class="gs-frame-topbar">
+                  <div class="gs-frame-meta">
+                    <span class="gs-status-dot" aria-hidden="true"></span>
+                    <span class="gs-frame-title">Live Room Preview</span>
+                    <span class="gs-frame-divider" aria-hidden="true">/</span>
+                    <span class="gs-frame-zone" id="crPrevSlugLabel">/q4-architecture-sync</span>
+                  </div>
+                  <span class="cr-ready-badge" id="crReadyBadge">Ready to launch</span>
+                </div>
+
+                <!-- Dynamic Miniature Room Preview Visual -->
+                <div class="cr-preview-stage cr-theme-boardroom" id="crPreviewStage">
+                  <div class="gs-stage-live-popup is-pop" id="crPreviewPopup" aria-live="polite">
+                    <span class="gs-popup-pulse-dot" aria-hidden="true"></span>
+                    <span id="crPreviewPopupText">Ready to launch • Grand Meeting Hall</span>
+                  </div>
+
+                  <!-- Decorative Spatial Grid + Animated Teammate Avatars & Multi-Color Cursors -->
+                  <div class="cr-mini-scene">
+                    <div class="cr-mini-zone-tag" id="crPrevPresetTag">Grand Meeting Hall</div>
+
+                    <div class="cr-mini-proximity-ring" id="crMiniProximityRing" aria-hidden="true"></div>
+
+                    <div class="cr-mini-avatars">
+                      <span class="cr-mini-avatar cr-av-1">QV</span>
+                      <span class="cr-mini-avatar cr-av-2">MA</span>
+                      <span class="cr-mini-avatar cr-av-3">KL</span>
+                    </div>
+
+                    <div class="cr-mini-wb-card" id="crMiniWbCard">
+                      <span class="cr-mini-wb-title">Shared Whiteboard Active</span>
+                      <div class="cr-mini-cursors" aria-hidden="true">
+                        <span class="cr-mc cr-mc-pink">Khánh Linh</span>
+                        <span class="cr-mc cr-mc-blue">Quốc Vinh</span>
+                        <span class="cr-mc cr-mc-green">Minh Anh</span>
+                      </div>
+                    </div>
+
+                    <div class="cr-mini-cal-chip" id="crMiniCalChip">Calendar Synced</div>
+                  </div>
+                </div>
+
+                <!-- Live Card Details Footer -->
+                <div class="cr-preview-details">
+                  <div class="cr-prev-title-row">
+                    <h2 id="crPrevTitle">Q4 Architecture Sync</h2>
+                    <span class="cr-prev-privacy" id="crPrevPrivacy">Public Space</span>
+                  </div>
+                  <div class="cr-prev-meta-row">
+                    <span class="cr-prev-pill" id="crPrevCapacity">Up to 15 members</span>
+                    <span class="cr-prev-pill cr-prev-invite" id="crPrevInviteUrl">/?room=q4-architecture-sync</span>
+                  </div>
+                  <div class="cr-prev-tools-row" id="crPrevToolsRow">
+                    <span class="cr-prev-tool-tag" data-prev-tool="whiteboard">Shared Whiteboard</span>
+                    <span class="cr-prev-tool-tag" data-prev-tool="proximity">Proximity Audio</span>
+                    <span class="cr-prev-tool-tag" data-prev-tool="calendar">Calendar Sync</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Persistent Rooms List Card (Backed by GET /api/rooms & POST /api/rooms) -->
+              <div class="cr-saved-rooms-card">
+                <div class="cr-saved-head">
+                  <div>
+                    <strong>Saved Meeting Rooms</strong>
+                    <span>Persisted on server database</span>
+                  </div>
+                  <span class="cr-saved-count" id="crSavedRoomsCount">6 rooms</span>
+                </div>
+                <div class="cr-saved-list" id="crSavedRoomsList"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================
        1. PRE-JOIN VIEW (Trang kiểm tra thiết bị trước khi vào map)
        ======================================================== -->
   <div id="prejoinView" class="view-screen hidden">
