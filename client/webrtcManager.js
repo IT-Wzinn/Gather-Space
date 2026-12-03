@@ -45,7 +45,7 @@ class WebRTCManager {
     const replacementAudioTrack = stream ? stream.getAudioTracks()[0] || null : null;
 
     // Cập nhật track mới (hoặc khôi phục placeholder khi tắt cam) cho toàn bộ các peer đang kết nối
-    this.peers.forEach((pc) => {
+    this.peers.forEach((pc, peerId) => {
       const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
       const findSenderByKind = (kind) => {
         const senders = pc.getSenders();
@@ -66,6 +66,18 @@ class WebRTCManager {
           vSender.replaceTrack(replacementVideoTrack).catch(err => console.warn('[WebRTC] replaceTrack video failed:', err));
         } else if (stream) {
           pc.addTrack(replacementVideoTrack, stream);
+          if (pc.signalingState === 'stable' && this.socket) {
+            pc.createOffer()
+              .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+              .then((offer) => {
+                this.socket.emit('SIGNAL_OFFER', {
+                  targetPeerId: peerId,
+                  sdp: offer,
+                  roomId: this.currentRoomId
+                });
+              })
+              .catch((err) => console.warn('[WebRTC] Renegotiate offer failed:', err));
+          }
         }
       }
       if (replacementAudioTrack) {
@@ -113,16 +125,25 @@ class WebRTCManager {
       ctx.fillText('No Video', 50, 65);
 
       const videoTrack = canvas.captureStream(10).getVideoTracks()[0];
-      
-      // Tạo dummy audio track bằng Web Audio API
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = audioCtx.createOscillator();
-      const dst = osc.connect(audioCtx.createMediaStreamDestination());
-      osc.start();
-      const audioTrack = dst.stream.getAudioTracks()[0];
-      audioTrack.enabled = false; // mute dummy audio
+      const tracks = videoTrack ? [videoTrack] : [];
 
-      this.placeholderStream = new MediaStream([videoTrack, audioTrack]);
+      // Tạo dummy audio track bằng Web Audio API (nếu trình duyệt cho phép)
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const audioCtx = new AudioCtx();
+          const osc = audioCtx.createOscillator();
+          const dst = osc.connect(audioCtx.createMediaStreamDestination());
+          osc.start();
+          const audioTrack = dst.stream.getAudioTracks()[0];
+          if (audioTrack) {
+            audioTrack.enabled = false; // mute dummy audio
+            tracks.push(audioTrack);
+          }
+        }
+      } catch (_) {}
+
+      this.placeholderStream = new MediaStream(tracks);
       return this.placeholderStream;
     } catch (e) {
       console.warn('[WebRTC] Could not create placeholder stream:', e);
@@ -177,7 +198,8 @@ class WebRTCManager {
     // 3. Tiếp nhận luồng Media UDP trực tiếp từ Peer đối diện (ontrack)
     pc.ontrack = (event) => {
       console.log(`[WebRTC] ⚡ Received remote UDP stream from Peer: ${peerId}`);
-      const remoteStream = event.streams[0];
+      const remoteStream = (event.streams && event.streams[0]) || (event.track ? new MediaStream([event.track]) : null);
+      if (!remoteStream) return;
       this.remoteStreams.set(peerId, remoteStream);
       if (typeof this.onStreamAdded === 'function') {
         this.onStreamAdded(peerId, remoteStream);
@@ -215,7 +237,8 @@ class WebRTCManager {
    * Lắng nghe các sự kiện báo hiệu Signaling từ Server qua WebSocket
    */
   setupSignalingListeners() {
-    if (!this.socket) return;
+    if (!this.socket || this._signalingSocket === this.socket) return;
+    this._signalingSocket = this.socket;
 
     // Nhận SDP Offer từ người khác
     this.socket.on('SIGNAL_OFFER', async ({ senderPeerId, sdp, roomId }) => {

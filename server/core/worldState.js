@@ -7,88 +7,15 @@ class WorldState {
   }
 
   /**
-   * Tìm tọa độ spawn trống tại Sảnh Lễ Tân để các nhân vật không đè lên nhau
+   * Trả về điểm spawn cố định và đồng nhất tại Sảnh Lễ Tân cho tất cả người chơi
    */
-  findAvailableSpawnPosition(excludeSocketId = null, spaceId = 'default-office', preset = 'reception') {
+  findAvailableSpawnPosition() {
     const TILE = 32;
     const WORLD_OFFSET_TILES = 7; // +7 tiles margin around expanded campus perimeter
-    const MIN_SPAWN_DIST = 84; // Khoảng cách tối thiểu 84px (~3 ô) để cả nhân vật lẫn tên không đè lên nhau
-    const targetSpace = String(spaceId || 'default-office').trim() || 'default-office';
-    const existingPlayers = Array.from(this.players.values()).filter(
-      p => p.id !== excludeSocketId && !p.isNpc && (p.spaceId || 'default-office') === targetSpace
-    );
-
-    const PRESET_SPAWN_TILES = {
-      boardroom: { xCols: [20, 22, 18, 24, 16, 26], yRows: [21, 20, 22] },
-      coworking: { xCols: [29, 31, 27, 33, 25], yRows: [65, 64, 66] },
-      cafe:      { xCols: [48, 50, 46, 59, 61], yRows: [21, 20, 22] },
-      zen:       { xCols: [27, 29, 25, 31, 23], yRows: [47, 46, 48] }
+    return {
+      x: (54 + WORLD_OFFSET_TILES) * TILE, // 1952
+      y: (69 + WORLD_OFFSET_TILES) * TILE  // 2432
     };
-
-    if (PRESET_SPAWN_TILES[preset]) {
-      const cfg = PRESET_SPAWN_TILES[preset];
-      const presetCandidates = [];
-      for (const ty of cfg.yRows) {
-        for (const tx of cfg.xCols) {
-          presetCandidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
-        }
-      }
-      for (const pos of presetCandidates) {
-        const hasOverlap = existingPlayers.some(p => Math.hypot(pos.x - p.x, pos.y - p.y) < MIN_SPAWN_DIST);
-        if (!hasOverlap) return pos;
-      }
-      return presetCandidates[0];
-    }
-
-    // Các hàng tọa độ hoàn toàn thông thoáng trong Sảnh Lễ Tân (cách nhau 3 ô ngang x 2 ô dọc)
-    const xColsPrimary = [54, 57, 51, 59, 48, 45];
-    const yRowsPrimary = [69, 67, 71];
-    const xColsStagger = [55.5, 52.5, 58.5, 49.5, 46.5];
-    const yRowsStagger = [68, 70, 66];
-
-    const candidates = [];
-    for (const ty of yRowsPrimary) {
-      for (const tx of xColsPrimary) {
-        candidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
-      }
-    }
-    for (const ty of yRowsStagger) {
-      for (const tx of xColsStagger) {
-        candidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
-      }
-    }
-
-    // Chọn ô trống đầu tiên không gần bất kỳ người chơi nào đang đứng
-    for (const pos of candidates) {
-      const hasOverlap = existingPlayers.some(p => {
-        const dx = pos.x - p.x;
-        const dy = pos.y - p.y;
-        return Math.hypot(dx, dy) < MIN_SPAWN_DIST;
-      });
-      if (!hasOverlap) {
-        return pos;
-      }
-    }
-
-    // Fallback nếu sảnh cực kỳ đông: tìm điểm có khoảng cách xa nhất tới người gần nhất
-    let bestPos = candidates[0];
-    let bestMinDist = -1;
-    for (let tx = 46; tx <= 59; tx++) {
-      for (let ty = 66; ty <= 71; ty++) {
-        const cx = (tx + WORLD_OFFSET_TILES) * TILE;
-        const cy = (ty + WORLD_OFFSET_TILES) * TILE;
-        let minDist = Infinity;
-        for (const p of existingPlayers) {
-          const d = Math.hypot(cx - p.x, cy - p.y);
-          if (d < minDist) minDist = d;
-        }
-        if (minDist > bestMinDist) {
-          bestMinDist = minDist;
-          bestPos = { x: cx, y: cy };
-        }
-      }
-    }
-    return bestPos;
   }
 
   /**
@@ -97,7 +24,7 @@ class WorldState {
   addPlayer(socketId, data = {}) {
     const spaceId = String(data.spaceId || 'default-office').trim() || 'default-office';
     const roomPreset = String(data.roomPreset || 'reception').trim() || 'reception';
-    const spawnPos = this.findAvailableSpawnPosition(socketId, spaceId, roomPreset);
+    const spawnPos = this.findAvailableSpawnPosition();
     const player = {
       id: socketId,
       spaceId,
@@ -109,11 +36,11 @@ class WorldState {
       sprite: data.sprite || 'assets/characters/char_1_dev.png',
       x: spawnPos.x,
       y: spawnPos.y,
-      direction: data.direction || 'up',
+      direction: 'up',
       isMoving: false,
-      isSitting: !!data.isSitting,
-      seatId: data.seatId || null,
-      currentRoom: data.currentRoom || roomPreset || 'reception',
+      isSitting: false,
+      seatId: null,
+      currentRoom: 'reception',
       isCallLocked: false,
       callLockedWith: null,
       lockedWithIds: [],

@@ -153,6 +153,7 @@ class MapEngine {
     // Remote Players State (Network Synchronization - Phase 2)
     this.remotePlayers = new Map();
     this.remoteSpriteCache = new Map();
+    this.remoteBubbleVideos = new Map();
     this.onMovement = null;
 
     // Room Detection State (Spatial Room Multicast - Phase 4)
@@ -265,6 +266,29 @@ class MapEngine {
     }
   }
 
+  resetToDefaultSpawn() {
+    if (!this.player) return;
+    this.player.x = 1952;
+    this.player.y = 2432;
+    this.player.direction = 'up';
+    this.player.isMoving = false;
+    this.player.isSitting = false;
+    this.player.seatId = null;
+    this.pendingSeat = null;
+    this.targetPos = null;
+    this.navWaypoints = [];
+    this.navActiveAxis = null;
+    this.isAutoNavigatingToPlayer = false;
+    this.isFastMoving = false;
+    this.navTargetPlayer = null;
+    this.currentRoom = null;
+    if (this.camera) {
+      this.camera.x = 1952;
+      this.camera.y = 2432;
+      this.clampCamera();
+    }
+  }
+
   setCameraActive(isActive, stream = null) {
     this.isCameraActive = !!isActive;
     if (stream) {
@@ -275,6 +299,25 @@ class MapEngine {
   setLocalOfflineState(isOffline) {
     if (!this.player) return;
     this.player.isOffline = !!isOffline;
+    if (this.player.isOffline) {
+      this.keys = {};
+      this.targetPos = null;
+      this.navWaypoints = [];
+      this.navActiveAxis = null;
+      this.isAutoNavigatingToPlayer = false;
+      this.isFastMoving = false;
+      this.player.isMoving = false;
+      if (this.footstepAudio && !this.footstepAudio.paused) {
+        this.footstepAudio.pause();
+        this.footstepAudio.currentTime = 0;
+        this.isFootstepPlaying = false;
+      }
+      if (this.npcFootstepAudio && !this.npcFootstepAudio.paused) {
+        this.npcFootstepAudio.pause();
+        this.npcFootstepAudio.currentTime = 0;
+        this.isNpcFootstepPlaying = false;
+      }
+    }
     this.evaluateGroupCalls();
   }
 
@@ -291,6 +334,10 @@ class MapEngine {
 
   setRemotePlayers(playerList) {
     this.remotePlayers.clear();
+    if (this.remoteBubbleVideos) {
+      this.remoteBubbleVideos.forEach((v) => { try { v.srcObject = null; } catch (_) {} });
+      this.remoteBubbleVideos.clear();
+    }
     if (Array.isArray(playerList)) {
       playerList.forEach(p => this.addRemotePlayer(p));
     }
@@ -373,6 +420,11 @@ class MapEngine {
 
   removeRemotePlayer(playerId) {
     this.remotePlayers.delete(playerId);
+    if (this.remoteBubbleVideos && this.remoteBubbleVideos.has(playerId)) {
+      const vid = this.remoteBubbleVideos.get(playerId);
+      try { if (vid) vid.srcObject = null; } catch (_) {}
+      this.remoteBubbleVideos.delete(playerId);
+    }
     if (typeof window.removePeerFromGroupCall === 'function') {
       window.removePeerFromGroupCall(playerId, false);
     } else if (window.activeProximityPeer && window.activeProximityPeer.id === playerId) {
@@ -2071,10 +2123,11 @@ class MapEngine {
     let dx = 0;
     let dy = 0;
 
-    const keyUp = !!(this.keys['KeyW'] || this.keys['ArrowUp']);
-    const keyDown = !!(this.keys['KeyS'] || this.keys['ArrowDown']);
-    const keyLeft = !!(this.keys['KeyA'] || this.keys['ArrowLeft']);
-    const keyRight = !!(this.keys['KeyD'] || this.keys['ArrowRight']);
+    const isOfflineMode = !!(this.player && this.player.isOffline);
+    const keyUp = !isOfflineMode && !!(this.keys['KeyW'] || this.keys['ArrowUp']);
+    const keyDown = !isOfflineMode && !!(this.keys['KeyS'] || this.keys['ArrowDown']);
+    const keyLeft = !isOfflineMode && !!(this.keys['KeyA'] || this.keys['ArrowLeft']);
+    const keyRight = !isOfflineMode && !!(this.keys['KeyD'] || this.keys['ArrowRight']);
 
     const hasKeyboardInput = keyUp || keyDown || keyLeft || keyRight;
 
@@ -2130,7 +2183,7 @@ class MapEngine {
         if (moveX !== 0) this.moveAlongAxisStepped('x', moveX);
         if (moveY !== 0) this.moveAlongAxisStepped('y', moveY);
       }
-    } else if (this.targetPos) {
+    } else if (!isOfflineMode && this.targetPos) {
       // Orthogonal Click-to-Move / Waypoint navigation (vuông góc theo ô)
       const currentSpeed = (this.isAutoNavigatingToPlayer || this.isFastMoving) ? this.player.gotoSpeed : this.player.normalSpeed;
       this.player.speed = currentSpeed;
@@ -2439,10 +2492,11 @@ class MapEngine {
     if (!this.npcFootstepAudio) return;
     const officeView = document.getElementById('officeView');
     const inOffice = !!(officeView && !officeView.classList.contains('hidden'));
+    const isOfflineMode = !!(this.player && this.player.isOffline);
     const NPC_HEAR_RADIUS = 240; // ~7.5 tiles around player
     const MAX_NPC_VOLUME = 0.14; // Subtle ambient volume compared to local 0.5
 
-    if (inOffice && closestNpcDist < NPC_HEAR_RADIUS) {
+    if (inOffice && !isOfflineMode && closestNpcDist < NPC_HEAR_RADIUS) {
       const norm = Math.max(0, 1 - closestNpcDist / NPC_HEAR_RADIUS);
       const targetVol = Math.round(MAX_NPC_VOLUME * norm * norm * 1000) / 1000;
       if (targetVol > 0.008) {
@@ -3842,12 +3896,9 @@ class MapEngine {
       ctx.restore();
     }
 
-    // Name badge or live overhead webcam bubble for remote player in active call
-    const remoteCallActive = !rp.isNpc && !isRemoteOffline && !!rp.isCameraOn
-      && ((window.activeCallPeers && window.activeCallPeers.has(rp.id))
-        || (window.activeProximityPeer && window.activeProximityPeer.id === rp.id));
-    const remoteVidEl = remoteCallActive ? this.getRemoteVideoElementForPeer(rp.id) : null;
-    const drawRemoteCamBubble = !!(remoteCallActive && remoteVidEl && remoteVidEl.videoWidth > 0);
+    // Name badge or live overhead webcam bubble for remote player whenever their camera is ON
+    const drawRemoteCamBubble = !rp.isNpc && !isRemoteOffline && !!rp.isCameraOn;
+    const remoteVidEl = drawRemoteCamBubble ? this.getRemoteVideoElementForPeer(rp.id) : null;
 
     const hideNameBadge = !!(rp.hideName || rp.isPet || !rp.name);
     if ((spawnEffect && spawnAlpha < 1.0) || isRemoteOffline) {
@@ -4118,9 +4169,7 @@ class MapEngine {
 
     const charHeight = p.height || 52;
     let anchorY = p.y - charHeight - 24;
-    const hasRemoteCamBubble = !isLocal && !p.isNpc && !!p.isCameraOn
-      && ((window.activeCallPeers && window.activeCallPeers.has(p.id))
-        || (window.activeProximityPeer && window.activeProximityPeer.id === p.id));
+    const hasRemoteCamBubble = !isLocal && !p.isNpc && !p.isOffline && !!p.isCameraOn;
     if ((isLocal && this.isCameraActive) || hasRemoteCamBubble) {
       anchorY = p.y - charHeight - 68;
     } else if (isSelected) {
@@ -4321,6 +4370,33 @@ class MapEngine {
 
   getRemoteVideoElementForPeer(peerId) {
     if (!peerId) return null;
+
+    // 1. Direct WebRTC remoteStream video element (works anywhere on the map, even outside calls)
+    const remoteStream = window.webrtcManager && window.webrtcManager.remoteStreams
+      ? window.webrtcManager.remoteStreams.get(peerId)
+      : null;
+    if (remoteStream) {
+      if (!this.remoteBubbleVideos) this.remoteBubbleVideos = new Map();
+      let vid = this.remoteBubbleVideos.get(peerId);
+      if (!vid) {
+        vid = document.createElement('video');
+        vid.autoplay = true;
+        vid.playsInline = true;
+        vid.muted = true; // Never leak audio outside proximity/meeting calls
+        this.remoteBubbleVideos.set(peerId, vid);
+      }
+      if (vid.srcObject !== remoteStream) {
+        vid.srcObject = remoteStream;
+        vid.play().catch(() => {});
+      } else if (vid.paused) {
+        vid.play().catch(() => {});
+      }
+      if (vid.videoWidth > 0 && vid.readyState >= 2) {
+        return vid;
+      }
+    }
+
+    // 2. Fallback to active call card video elements
     const peers = window.activeCallPeers ? Array.from(window.activeCallPeers.values()) : [];
     const idx = peers.findIndex(p => p && p.id === peerId);
     if (idx === 0 || (peers.length === 0 && window.activeProximityPeer && window.activeProximityPeer.id === peerId)) {

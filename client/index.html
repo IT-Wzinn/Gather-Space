@@ -12,6 +12,36 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="landing.css">
+  <script>
+    (function () {
+      var p = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      var routeMap = {
+        '/': 'landing',
+        '/home': 'landing',
+        '/signup': 'signUp',
+        '/register': 'signUp',
+        '/create-room': 'createRoom',
+        '/rooms': 'createRoom',
+        '/character': 'prejoin',
+        '/select-character': 'prejoin',
+        '/join': 'prejoin',
+        '/map': 'office',
+        '/office': 'office',
+        '/chat': 'chat',
+        '/calendar': 'calendar',
+        '/activity': 'activity'
+      };
+      var bootView = routeMap[p] || 'landing';
+      if (bootView === 'landing') {
+        try {
+          if (new URLSearchParams(window.location.search).get('room')) {
+            bootView = 'prejoin';
+          }
+        } catch (_) {}
+      }
+      document.documentElement.setAttribute('data-boot-view', bootView);
+    })();
+  </script>
   <script type="importmap">
   {
     "imports": {
@@ -668,7 +698,7 @@
                   <span id="crCopyToast" class="cr-inline-popup hidden" role="status">Invite link copied!</span>
                 </div>
                 <div class="cr-slug-row">
-                  <span class="cr-slug-prefix" id="crSlugPrefix">/?room=</span>
+                  <span class="cr-slug-prefix" id="crSlugPrefix">/character?room=</span>
                   <input type="text" id="crRoomSlugInput" class="cr-slug-input" maxlength="48" value="q4-architecture-sync" placeholder="q4-architecture-sync" autocomplete="off">
                   <button type="button" id="crCopyLinkBtn" class="gs-btn gs-btn-ghost cr-copy-btn" title="Copy shareable invite URL">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -818,7 +848,7 @@
                   </div>
                   <div class="cr-prev-meta-row">
                     <span class="cr-prev-pill" id="crPrevCapacity">Up to 15 members</span>
-                    <span class="cr-prev-pill cr-prev-invite" id="crPrevInviteUrl">/?room=q4-architecture-sync</span>
+                    <span class="cr-prev-pill cr-prev-invite" id="crPrevInviteUrl">/character?room=q4-architecture-sync</span>
                   </div>
                   <div class="cr-prev-tools-row" id="crPrevToolsRow">
                     <span class="cr-prev-tool-tag" data-prev-tool="whiteboard">Shared Whiteboard</span>
@@ -949,6 +979,14 @@
        1. PRE-JOIN VIEW (Trang kiểm tra thiết bị trước khi vào map)
        ======================================================== -->
   <div id="prejoinView" class="view-screen hidden">
+    <div class="gs-ambient-orbs pj-ambient-orbs" aria-hidden="true">
+      <span class="gs-ambient-orb gs-orb-1"></span>
+      <span class="gs-ambient-orb gs-orb-2"></span>
+      <span class="gs-ambient-orb gs-orb-3"></span>
+    </div>
+    <canvas id="pjCursorFxCanvas" class="gs-cursor-fx" aria-hidden="true"></canvas>
+    <canvas id="pjCursorSparksCanvas" class="gs-cursor-sparks" aria-hidden="true"></canvas>
+
     <header class="app-header">
       <div class="header-left">
         <button type="button" id="btnBackToLanding" class="auth-provider-btn" style="padding:6px 11px; margin-right:6px;" title="Back to Home">← Home</button>
@@ -1398,6 +1436,21 @@
         <button class="dock-icon-action dock-call-only-action hidden" id="dockWhiteboardBtn" title="Bảng trắng"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20l4-4 4 4"></path><path d="M7.5 11.5c1.5-2.5 3.5-2.5 5 0s3.5 1.5 4.5-1"></path></svg></button>
         <button class="dock-icon-action dock-call-only-action hidden" id="dockScreenShareBtn" title="Chia sẻ màn hình"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line><polyline points="9 10 12 7 15 10"></polyline><line x1="12" y1="7" x2="12" y2="14"></line></svg></button>
         <button class="dock-icon-action dock-exit-btn btn-leave-room" title="Rời phòng"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg></button>
+      </div>
+
+      <!-- Darkened & Blurred Map Overlay during Temporary Offline Mode -->
+      <div id="offlineMapOverlay" class="offline-map-overlay hidden" role="dialog" aria-modal="false" aria-labelledby="offlineOverlayTitle">
+        <div class="offline-overlay-center">
+          <div class="offline-overlay-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </div>
+          <h2 id="offlineOverlayTitle" class="offline-overlay-title">Đang tạm thời thoát Offline</h2>
+          <p class="offline-overlay-desc">Nhạc nền đã tạm tắt và vị trí của bạn vẫn được giữ nguyên trên bản đồ.</p>
+        </div>
+        <button type="button" id="offlineReturnBtn" class="offline-return-bottom-btn">
+          <span class="offline-return-dot" aria-hidden="true"></span>
+          <span>Quay lại</span>
+        </button>
       </div>
 
       <!-- Floating Emoji Reaction Picker Popover -->

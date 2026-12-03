@@ -3213,11 +3213,308 @@
   .gs-popup-pulse-dot,
   .cr-mini-proximity-ring,
   .cr-mini-avatar,
-  .cr-mc {
+  .cr-mc,
+  .gs-wave-char,
+  .gs-text-wave-sweep,
+  .gs-fact-item,
+  .gs-step-inner,
+  .gs-step-icon,
+  .gs-brand-mark,
+  .gs-cta-banner,
+  .cr-form-card,
+  .cr-saved-rooms-card,
+  .cr-eyebrow-pill,
+  .cr-preset-icon,
+  .su-card,
+  #prejoinView .video-preview-card,
+  #prejoinView .join-form-card,
+  #prejoinView .join-button::after {
     animation: none !important;
   }
   .gs-reveal {
     opacity: 1 !important;
     transform: none !important;
   }
+}
+
+/* ==========================================================================
+   HOMEPAGE TEXT WAVE GLOW + NON-MAP AUTO-MOVING DYNAMIC ANIMATIONS
+   (Strictly excluded from #officeView map page)
+   ========================================================================== */
+.gs-wave-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.gs-wave-char {
+  display: inline-block;
+  will-change: transform, color, text-shadow;
+  animation: gsCharWaveGlow 3.6s ease-in-out infinite;
+  animation-delay: calc(var(--char-i, 0) * 65ms);
+}
+
+#landingView.gs-dark .gs-wave-char {
+  animation-name: gsCharWaveGlowDark;
+}
+
+@keyframes gsCharWaveGlow {
+  0%, 58%, 100% {
+    color: inherit;
+    transform: translateY(0);
+    text-shadow: none;
+  }
+  16% {
+    color: #4f46e5;
+    transform: translateY(-2.5px);
+    text-shadow: 0 0 14px rgba(79, 70, 229, 0.55), 0 0 24px rgba(6, 182, 212, 0.35);
+  }
+  26% {
+    color: #06b6d4;
+    transform: translateY(-1.5px);
+    text-shadow: 0 0 16px rgba(6, 182, 212, 0.6), 0 0 26px rgba(236, 72, 153, 0.32);
+  }
+  36% {
+    color: #ec4899;
+    transform: translateY(0);
+    text-shadow: 0 0 12px rgba(236, 72, 153, 0.45);
+  }
+}
+
+@keyframes gsCharWaveGlowDark {
+  0%, 58%, 100% {
+    color: inherit;
+    transform: translateY(0);
+    text-shadow: none;
+  }
+  16% {
+    color: #a5b4fc;
+    transform: translateY(-2.5px);
+    text-shadow: 0 0 16px rgba(165, 180, 252, 0.8), 0 0 28px rgba(56, 189, 248, 0.45);
+  }
+  26% {
+    color: #38bdf8;
+    transform: translateY(-1.5px);
+    text-shadow: 0 0 18px rgba(56, 189, 248, 0.85), 0 0 30px rgba(244, 114, 182, 0.45);
+  }
+  36% {
+    color: #f472b6;
+    transform: translateY(0);
+    text-shadow: 0 0 14px rgba(244, 114, 182, 0.65);
+  }
+}
+
+/* Smooth luminous wave sweep across static homepage paragraphs & labels */
+.gs-text-wave-sweep {
+  background-image: linear-gradient(
+    110deg,
+    var(--gs-ink-muted) 0%,
+    var(--gs-ink-muted) 38%,
+    #4f46e5 47%,
+    #06b6d4 52%,
+    #ec4899 57%,
+    var(--gs-ink-muted) 66%,
+    var(--gs-ink-muted) 100%
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: gsTextSweep 5.5s linear infinite;
+}
+
+#landingView.gs-dark .gs-text-wave-sweep {
+  background-image: linear-gradient(
+    110deg,
+    var(--gs-ink-muted) 0%,
+    var(--gs-ink-muted) 38%,
+    #a5b4fc 47%,
+    #38bdf8 52%,
+    #f472b6 57%,
+    var(--gs-ink-muted) 66%,
+    var(--gs-ink-muted) 100%
+  );
+}
+
+.gs-cta-copy p.gs-text-wave-sweep {
+  background-image: linear-gradient(
+    110deg,
+    rgba(226, 232, 240, 0.86) 0%,
+    rgba(226, 232, 240, 0.86) 38%,
+    #93c5fd 47%,
+    #67e8f9 52%,
+    #f9a8d4 57%,
+    rgba(226, 232, 240, 0.86) 66%,
+    rgba(226, 232, 240, 0.86) 100%
+  );
+}
+
+@keyframes gsTextSweep {
+  0% { background-position: 120% 0; }
+  100% { background-position: -140% 0; }
+}
+
+/* Auto-moving animations for ALL non-map views (#landingView, #createRoomView, #signUpView, #prejoinView) */
+@keyframes gsFloatCardY {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-5px); }
+}
+
+@keyframes gsIconFloat {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50%      { transform: translateY(-4px) rotate(4deg); }
+}
+
+@keyframes gsGlowBorderPulse {
+  0%, 100% {
+    box-shadow: 0 22px 54px -18px oklch(0.18 0.02 258 / 0.16), 0 0 0 1px rgba(99, 102, 241, 0.08);
+  }
+  50% {
+    box-shadow: 0 28px 66px -14px rgba(79, 70, 229, 0.24), 0 0 24px -4px rgba(6, 182, 212, 0.22);
+  }
+}
+
+@keyframes gsAuroraBanner {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+:is(#landingView, #createRoomView, #signUpView) .gs-brand-mark {
+  animation: gsIconFloat 4.2s ease-in-out infinite;
+}
+
+#landingView .gs-fact-item {
+  animation: gsFloatCardY 4.8s ease-in-out infinite;
+}
+#landingView .gs-fact-item:nth-child(2) {
+  animation-delay: 0.75s;
+}
+#landingView .gs-fact-item:nth-child(3) {
+  animation-delay: 1.5s;
+}
+#landingView .gs-fact-item:hover {
+  animation-play-state: paused;
+}
+
+#landingView .gs-step-inner {
+  animation: gsFloatCardY 5.4s ease-in-out infinite;
+}
+#landingView .gs-step-card:nth-child(2) .gs-step-inner {
+  animation-delay: 0.8s;
+}
+#landingView .gs-step-card:nth-child(3) .gs-step-inner {
+  animation-delay: 1.6s;
+}
+#landingView .gs-step-icon {
+  animation: gsIconFloat 3.8s ease-in-out infinite;
+}
+
+#landingView .gs-cap-stage {
+  animation: gsGlowBorderPulse 6s ease-in-out infinite;
+}
+
+#landingView .gs-cta-banner {
+  background: linear-gradient(125deg, #0f172a, #1e1b4b, #172554, #0f172a);
+  background-size: 240% 240%;
+  animation: gsAuroraBanner 10s ease infinite;
+}
+
+/* Create Room view autonomous motion */
+#createRoomView .cr-form-card {
+  animation: gsEnterUp 0.55s var(--gs-ease) both, gsGlowBorderPulse 6.5s ease-in-out 0.6s infinite;
+}
+#createRoomView .cr-saved-rooms-card {
+  animation: gsFloatCardY 6.8s ease-in-out 0.4s infinite;
+}
+#createRoomView .cr-eyebrow-pill,
+#signUpView .cr-eyebrow-pill {
+  animation: gsFloatCardY 3.6s ease-in-out infinite;
+}
+#createRoomView .cr-preset-icon {
+  display: inline-block;
+  animation: gsIconFloat 3.4s ease-in-out infinite;
+}
+#createRoomView .cr-preset-card:nth-child(2) .cr-preset-icon { animation-delay: 0.5s; }
+#createRoomView .cr-preset-card:nth-child(3) .cr-preset-icon { animation-delay: 1.0s; }
+#createRoomView .cr-preset-card:nth-child(4) .cr-preset-icon { animation-delay: 1.5s; }
+
+/* Sign Up view autonomous motion */
+#signUpView .su-card {
+  animation: gsEnterUp 0.55s var(--gs-ease) both, gsFloatCardY 6.2s ease-in-out 0.6s infinite, gsGlowBorderPulse 5.8s ease-in-out 0.6s infinite;
+}
+
+/* Prejoin / Select Character view (#prejoinView) animated backdrop & dynamic motion */
+#prejoinView {
+  --gs-accent: oklch(0.49 0.21 264);
+  --gs-accent-hover: oklch(0.43 0.22 264);
+  background-color: #f3f5fb !important;
+  background-image:
+    radial-gradient(ellipse 75% 48% at 75% 8%, rgba(99, 102, 241, 0.18), transparent 68%),
+    radial-gradient(ellipse 65% 48% at 15% 92%, rgba(236, 72, 153, 0.14), transparent 70%),
+    linear-gradient(to right, rgba(99, 102, 241, 0.08) 1.5px, transparent 1.5px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.08) 1.5px, transparent 1.5px),
+    linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 192px 192px, 192px 192px, 64px 64px, 64px 64px !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#prejoinView > header,
+#prejoinView > main {
+  position: relative;
+  z-index: 2;
+}
+
+#prejoinView .logo-box {
+  animation: gsIconFloat 4.2s ease-in-out infinite;
+}
+
+#prejoinView .video-preview-card {
+  animation: gsFloatCardY 6.4s ease-in-out infinite, gsGlowBorderPulse 6s ease-in-out infinite;
+  border: 1px solid rgba(99, 102, 241, 0.25);
+}
+
+#prejoinView .join-form-card {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  border-radius: 18px;
+  padding: 24px 26px;
+  box-shadow: 0 22px 54px -18px rgba(15, 23, 42, 0.14);
+  animation: gsFloatCardY 6.4s ease-in-out 0.9s infinite;
+}
+
+#prejoinView .character-showcase-box {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+#prejoinView .char-canvas-container {
+  position: relative;
+  box-shadow: 0 0 18px rgba(79, 70, 229, 0.22);
+  animation: gsGlowBorderPulse 4s ease-in-out infinite;
+}
+
+#prejoinView .join-button {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #3b5bf5, #6366f1, #0ea5e9);
+  background-size: 200% 200%;
+  animation: gsAuroraBanner 5s ease infinite;
+}
+
+#prejoinView .join-button::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -60%;
+  width: 45%;
+  height: 200%;
+  background: linear-gradient(110deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  transform: skewX(-20deg);
+  animation: gsBtnShimmer 3.8s ease-in-out infinite;
+  pointer-events: none;
 }

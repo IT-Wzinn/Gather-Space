@@ -6,6 +6,9 @@ if (typeof io !== 'undefined') {
 
   socket.on('connect', () => {
     console.log('[Network] Connected to server via Socket ID:', socket.id);
+    if (typeof window.emitPendingAutoJoinIfReady === 'function') {
+      window.emitPendingAutoJoinIfReady();
+    }
   });
 
   socket.on('connect_error', (err) => {
@@ -54,6 +57,9 @@ if (typeof io !== 'undefined') {
     }
     onlineRemotePlayers = Array.isArray(players) ? players.filter(p => !p.isNpc) : [];
     updateOnlineRoster();
+    if (typeof window.syncSpaceCameraPeerConnections === 'function') {
+      window.syncSpaceCameraPeerConnections();
+    }
   });
 
   // Batch update positions for ambient NPCs walking on the map
@@ -77,6 +83,9 @@ if (typeof io !== 'undefined') {
       }
     }
     updateOnlineRoster();
+    if (typeof window.syncSpaceCameraPeerConnections === 'function') {
+      window.syncSpaceCameraPeerConnections();
+    }
   });
 
   socket.on('PLAYER_PROFILE_UPDATED', (data) => {
@@ -122,6 +131,9 @@ if (typeof io !== 'undefined') {
   // A remote player left or disconnected
   socket.on('PLAYER_LEFT', (data) => {
     console.log(`[Network] Player left office: ${data.playerId}`);
+    if (window.webrtcManager && data && data.playerId) {
+      window.webrtcManager.removePeer(data.playerId);
+    }
     if (window.mapEngineInstance) {
       window.mapEngineInstance.removeRemotePlayer(data.playerId);
     }
@@ -246,6 +258,9 @@ if (typeof io !== 'undefined') {
     }
     if (typeof window.syncWhiteboardParticipantsUI === 'function') {
       window.syncWhiteboardParticipantsUI();
+    }
+    if (remoteCam && typeof window.ensureSpaceCameraPeerConnection === 'function') {
+      window.ensureSpaceCameraPeerConnection(senderPeerId);
     }
   });
 
@@ -1153,6 +1168,51 @@ window.showProximityVideoBar = showProximityVideoBar;
 window.hideProximityVideoBar = hideProximityVideoBar;
 window.updateSidebarConversationsUI = updateSidebarConversationsUI;
 
+function ensureSpaceCameraPeerConnection(peerId) {
+  if (!peerId || !socket || !socket.connected || !socket.id || peerId === socket.id) return;
+  if (!window.webrtcManager) return;
+  if (typeof window.isPeerAllowedInCall === 'function' && !window.isPeerAllowedInCall(peerId)) return;
+  if (window.webrtcManager.peers && window.webrtcManager.peers.has(peerId)) return;
+
+  const isInitiator = socket.id > peerId;
+  window.webrtcManager.createPeerConnection(peerId, isInitiator).catch((err) => {
+    console.warn('[WebRTC] Overhead camera connection failed:', err);
+  });
+}
+
+function syncSpaceCameraPeerConnections() {
+  if (!socket || !socket.connected || !window.webrtcManager) return;
+  const seen = new Set();
+  const candidates = [];
+
+  if (window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
+    window.mapEngineInstance.remotePlayers.forEach((rp) => {
+      if (rp && rp.id && !rp.isNpc && !seen.has(rp.id)) {
+        seen.add(rp.id);
+        candidates.push(rp);
+      }
+    });
+  }
+  if (Array.isArray(onlineRemotePlayers)) {
+    onlineRemotePlayers.forEach((p) => {
+      if (p && p.id && !p.isNpc && !seen.has(p.id)) {
+        seen.add(p.id);
+        candidates.push(p);
+      }
+    });
+  }
+
+  candidates.forEach((p) => {
+    const remoteCamOn = !!(p.isCameraOn || (window.remoteCameraStates && window.remoteCameraStates.get(p.id)));
+    if (isCameraOn || remoteCamOn) {
+      ensureSpaceCameraPeerConnection(p.id);
+    }
+  });
+}
+
+window.ensureSpaceCameraPeerConnection = ensureSpaceCameraPeerConnection;
+window.syncSpaceCameraPeerConnections = syncSpaceCameraPeerConnections;
+
 function setupSpatialRoomDetection() {
   if (!window.mapEngineInstance) return;
 
@@ -1161,6 +1221,9 @@ function setupSpatialRoomDetection() {
     window.webrtcManager.init(socket, mediaStream);
     window.webrtcManager.onStreamAdded = (peerId, stream) => {
       renderRemoteVideoTile(peerId, stream);
+      if (window.mapEngineInstance && typeof window.mapEngineInstance.getRemoteVideoElementForPeer === 'function') {
+        window.mapEngineInstance.getRemoteVideoElementForPeer(peerId);
+      }
       const inGroup = (window.activeCallPeers && window.activeCallPeers.has(peerId))
         || (window.activeProximityPeer && window.activeProximityPeer.id === peerId);
       if (inGroup) {
@@ -1201,6 +1264,9 @@ function setupSpatialRoomDetection() {
         window.webrtcManager.leaveMeetingRoom();
       }
       hideMeetingVideoGridUI();
+      if (typeof window.syncSpaceCameraPeerConnections === 'function') {
+        window.syncSpaceCameraPeerConnections();
+      }
     }
 
     // 2. Khi bước vào phòng mới
@@ -1304,12 +1370,14 @@ document.addEventListener('DOMContentLoaded', () => {
   updateMicrophoneUI(isMicOn);
   updateCameraUI(isCameraOn);
   updateOnlineRoster();
+  restoreInitialRoute();
   setTimeout(() => {
     setupNetworkMovementSync();
     setupSpatialRoomDetection();
     if (window.whiteboardManager && socket) {
       window.whiteboardManager.init(socket);
     }
+    emitPendingAutoJoinIfReady();
   }, 150);
 });
 
@@ -2049,7 +2117,280 @@ function setupPanelCollapse() {
   } catch (e) {}
 }
 
-function switchView(viewName) {
+const VIEW_ROUTES = {
+  landing: '/',
+  signUp: '/signup',
+  createRoom: '/create-room',
+  prejoin: '/character',
+  office: '/map',
+  chat: '/chat',
+  calendar: '/calendar',
+  activity: '/activity'
+};
+
+const VIEW_TITLES = {
+  landing: 'Gather Space — Virtual Spatial Office, Video & Whiteboard',
+  signUp: 'Sign Up — Gather Space',
+  createRoom: 'Create Room — Gather Space',
+  prejoin: 'Select Character — Gather Space',
+  office: 'Office Map — Gather Space',
+  chat: 'Chat — Gather Space',
+  calendar: 'Calendar — Gather Space',
+  activity: 'Activity — Gather Space'
+};
+
+const PATH_TO_VIEW = {
+  '/': 'landing',
+  '/home': 'landing',
+  '/signup': 'signUp',
+  '/register': 'signUp',
+  '/create-room': 'createRoom',
+  '/rooms': 'createRoom',
+  '/character': 'prejoin',
+  '/select-character': 'prejoin',
+  '/join': 'prejoin',
+  '/map': 'office',
+  '/office': 'office',
+  '/chat': 'chat',
+  '/calendar': 'calendar',
+  '/activity': 'activity'
+};
+
+const WORKSPACE_VIEWS = new Set(['office', 'chat', 'calendar', 'activity']);
+const MAP_SESSION_KEY = 'gs_map_session';
+window.currentActiveView = 'landing';
+window.__pendingAutoJoinData = null;
+
+function isWorkspaceView(viewName) {
+  return WORKSPACE_VIEWS.has(viewName);
+}
+
+function resolveViewFromLocation(pathname = window.location.pathname) {
+  const cleanPath = String(pathname || '/').replace(/\/+$/, '') || '/';
+  return PATH_TO_VIEW[cleanPath] || 'landing';
+}
+
+function getSavedMapSession() {
+  try {
+    const raw = sessionStorage.getItem(MAP_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveMapSession(sessionObj) {
+  try {
+    sessionStorage.setItem(MAP_SESSION_KEY, JSON.stringify(sessionObj));
+  } catch (_) {}
+}
+
+function clearMapSession() {
+  try {
+    sessionStorage.removeItem(MAP_SESSION_KEY);
+  } catch (_) {}
+}
+
+function emitPendingAutoJoinIfReady() {
+  const pending = window.__pendingAutoJoinData;
+  if (!pending || !socket || !socket.connected) return;
+  window.__pendingAutoJoinData = null;
+
+  if (window.mapEngineInstance) {
+    if (typeof window.mapEngineInstance.resetToDefaultSpawn === 'function') {
+      window.mapEngineInstance.resetToDefaultSpawn();
+    }
+    if (pending.sprite && typeof window.mapEngineInstance.setPlayerCharacter === 'function') {
+      window.mapEngineInstance.setPlayerCharacter(pending.sprite);
+    }
+    if (pending.name && typeof window.mapEngineInstance.setPlayerName === 'function') {
+      window.mapEngineInstance.setPlayerName(pending.name);
+    }
+  }
+
+  socket.emit('PLAYER_JOIN', {
+    name: pending.name,
+    spaceId: pending.spaceId || 'default-office',
+    roomPreset: pending.roomPreset || 'reception',
+    email: (window.currentAuthUser && window.currentAuthUser.email) || '',
+    avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
+    characterId: pending.characterId || 'char_1',
+    sprite: pending.sprite || 'assets/characters/char_1_dev.png',
+    x: 1952,
+    y: 2432,
+    direction: 'up',
+    isCameraOn: !!isCameraOn
+  });
+
+  if (isCameraOn && mediaStream) {
+    socket.emit('CAMERA_STATE', { isCameraOn: true });
+  }
+
+  setupNetworkMovementSync();
+  setupSpatialRoomDetection();
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.triggerSpawnEffect === 'function') {
+    window.mapEngineInstance.triggerSpawnEffect(1952, 2432, window.mapEngineInstance.player, true);
+  }
+}
+window.emitPendingAutoJoinIfReady = emitPendingAutoJoinIfReady;
+
+function restoreInitialRoute() {
+  const targetView = resolveViewFromLocation();
+  const params = new URLSearchParams(window.location.search);
+  const urlRoomSlug = (params.get('room') || '').trim();
+  const savedSession = getSavedMapSession();
+
+  if (isWorkspaceView(targetView)) {
+    if (savedSession && savedSession.joined && savedSession.name) {
+      const spaceId = urlRoomSlug || savedSession.spaceId || 'default-office';
+      const roomPreset = savedSession.roomPreset || 'reception';
+      if (spaceId && spaceId !== 'default-office') {
+        setActiveWorkspaceRoom({
+          slug: spaceId,
+          name: savedSession.roomName || spaceId,
+          preset: roomPreset,
+          unlocked: true
+        }, { skipUrlSync: true });
+        fetch(`/api/rooms/${encodeURIComponent(spaceId)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.room) {
+              setActiveWorkspaceRoom({ ...data.room, unlocked: true }, { skipUrlSync: true });
+              const latest = getSavedMapSession();
+              if (latest) {
+                saveMapSession({ ...latest, roomName: data.room.name, roomPreset: data.room.preset || latest.roomPreset });
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
+      if (userNameInput) {
+        userNameInput.value = savedSession.name;
+      }
+      if (typeof CHARACTERS !== 'undefined' && Array.isArray(CHARACTERS)) {
+        const idx = CHARACTERS.findIndex((c) => c.id === savedSession.characterId);
+        if (idx >= 0) {
+          currentCharacterIndex = idx;
+          try { localStorage.setItem('gather_selected_character', CHARACTERS[idx].id); } catch (_) {}
+        }
+      }
+
+      window.__pendingAutoJoinData = {
+        name: savedSession.name,
+        spaceId,
+        roomPreset,
+        characterId: savedSession.characterId || 'char_1',
+        sprite: savedSession.sprite || 'assets/characters/char_1_dev.png'
+      };
+      if (typeof window.setOfflineMode === 'function') {
+        window.setOfflineMode(false, { skipEmit: true, silent: true });
+      }
+      switchView(targetView, {
+        replaceHistory: true,
+        roomSlug: spaceId !== 'default-office' ? spaceId : ''
+      });
+      emitPendingAutoJoinIfReady();
+      return;
+    }
+
+    // Cold open to /map without an active joined tab session -> guide to character selection
+    if (urlRoomSlug) {
+      fetch(`/api/rooms/${encodeURIComponent(urlRoomSlug)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.room) {
+            setActiveWorkspaceRoom({ ...data.room, unlocked: false }, { skipUrlSync: true });
+          } else {
+            setActiveWorkspaceRoom({ slug: urlRoomSlug, name: urlRoomSlug, preset: 'reception', unlocked: true }, { skipUrlSync: true });
+          }
+        })
+        .catch(() => {});
+    }
+    switchView('prejoin', { replaceHistory: true, roomSlug: urlRoomSlug });
+    return;
+  }
+
+  if (targetView === 'prejoin') {
+    if (urlRoomSlug) {
+      fetch(`/api/rooms/${encodeURIComponent(urlRoomSlug)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.room) {
+            setActiveWorkspaceRoom({ ...data.room, unlocked: false }, { skipUrlSync: true });
+          } else {
+            setActiveWorkspaceRoom({ slug: urlRoomSlug, name: urlRoomSlug, preset: 'reception', unlocked: true }, { skipUrlSync: true });
+          }
+        })
+        .catch(() => {});
+    } else if (savedSession && savedSession.spaceId && savedSession.spaceId !== 'default-office') {
+      setActiveWorkspaceRoom({
+        slug: savedSession.spaceId,
+        name: savedSession.roomName || savedSession.spaceId,
+        preset: savedSession.roomPreset || 'reception',
+        unlocked: true
+      }, { skipUrlSync: true });
+    }
+    if (userNameInput && !userNameInput.value.trim() && savedSession && savedSession.name) {
+      userNameInput.value = savedSession.name;
+    }
+    switchView('prejoin', { replaceHistory: true, roomSlug: urlRoomSlug });
+    return;
+  }
+
+  if (targetView === 'landing' && urlRoomSlug) {
+    // Legacy invite link /?room=slug -> handled by applyInviteParamIfPresent or switch to prejoin
+    switchView('landing', { replaceHistory: true });
+    return;
+  }
+
+  switchView(targetView, { replaceHistory: true });
+}
+
+window.addEventListener('popstate', () => {
+  const targetView = resolveViewFromLocation();
+  const params = new URLSearchParams(window.location.search);
+  const urlRoomSlug = (params.get('room') || '').trim();
+  const wasInWorkspace = isWorkspaceView(window.currentActiveView);
+
+  if (wasInWorkspace && !isWorkspaceView(targetView)) {
+    if (typeof setOfflineMode === 'function') {
+      setOfflineMode(false, { skipEmit: true, silent: true });
+    }
+    if (socket && socket.connected) {
+      socket.emit('PLAYER_LEAVE');
+    }
+    if (window.webrtcManager && typeof window.webrtcManager.leaveMeetingRoom === 'function') {
+      window.webrtcManager.leaveMeetingRoom();
+    }
+    if (typeof hideProximityVideoBar === 'function') {
+      hideProximityVideoBar(true);
+    }
+    if (typeof hideMeetingVideoGridUI === 'function') {
+      hideMeetingVideoGridUI();
+    }
+    if (window.mapEngineInstance && typeof window.mapEngineInstance.setRemotePlayers === 'function') {
+      window.mapEngineInstance.setRemotePlayers([]);
+    }
+    window.__pendingAutoJoinData = null;
+    clearMapSession();
+  }
+
+  if (isWorkspaceView(targetView)) {
+    const savedSession = getSavedMapSession();
+    if (!savedSession || !savedSession.joined || !savedSession.name) {
+      switchView('prejoin', { replaceHistory: true, roomSlug: urlRoomSlug });
+      return;
+    }
+  }
+
+  switchView(targetView, { pushHistory: false, roomSlug: urlRoomSlug });
+});
+
+function switchView(viewName, options = {}) {
+  document.documentElement.removeAttribute('data-boot-view');
+  window.currentActiveView = viewName;
+
   // Hide all screens
   if (landingView) landingView.classList.add('hidden');
   if (createRoomView) createRoomView.classList.add('hidden');
@@ -2097,12 +2438,42 @@ function switchView(viewName) {
   } else {
     if (prejoinView) prejoinView.classList.remove('hidden');
   }
+
+  document.title = VIEW_TITLES[viewName] || VIEW_TITLES.landing;
+
+  const targetPath = VIEW_ROUTES[viewName] || '/';
+  const supportsRoomParam = viewName === 'prejoin' || isWorkspaceView(viewName);
+  let roomSlugForUrl = '';
+  if (supportsRoomParam) {
+    if (options.roomSlug !== undefined) {
+      roomSlugForUrl = String(options.roomSlug || '').trim();
+    } else {
+      const fromRoom = window.currentCreatedRoom && window.currentCreatedRoom.slug;
+      const fromQuery = new URLSearchParams(window.location.search).get('room');
+      const rawSlug = String(fromRoom || fromQuery || '').trim();
+      roomSlugForUrl = rawSlug && rawSlug !== 'default-office' ? rawSlug : '';
+    }
+  }
+
+  const nextUrl = roomSlugForUrl ? `${targetPath}?room=${encodeURIComponent(roomSlugForUrl)}` : targetPath;
+  const currentUrl = window.location.pathname + window.location.search;
+  if (currentUrl !== nextUrl && options.pushHistory !== false) {
+    try {
+      if (options.replaceHistory) {
+        window.history.replaceState({ view: viewName, room: roomSlugForUrl }, '', nextUrl);
+      } else {
+        window.history.pushState({ view: viewName, room: roomSlugForUrl }, '', nextUrl);
+      }
+    } catch (_) {}
+  }
+
   if (typeof window.syncLobbyMusicState === 'function') {
     window.syncLobbyMusicState();
   }
 }
 
 window.switchView = switchView;
+window.resolveViewFromLocation = resolveViewFromLocation;
 
 function updateUserNames(name) {
   userDisplayNames.forEach(el => {
@@ -3312,10 +3683,12 @@ function setupAuthUI() {
     });
 }
 
-window.addEventListener('pageshow', () => {
+window.addEventListener('pageshow', (event) => {
   const prejoin = document.getElementById('prejoinView');
-  if (prejoin && !prejoin.classList.contains('hidden')) {
-    clearPrejoinNameInput();
+  if (event && event.persisted && prejoin && !prejoin.classList.contains('hidden')) {
+    if (!(window.currentAuthUser && window.currentAuthUser.name)) {
+      clearPrejoinNameInput();
+    }
   }
 });
 
@@ -3358,6 +3731,9 @@ async function toggleCamera() {
   }
   if (socket && socket.connected) {
     socket.emit('CAMERA_STATE', { isCameraOn: !!isCameraOn });
+  }
+  if (isCameraOn && typeof window.syncSpaceCameraPeerConnections === 'function') {
+    window.syncSpaceCameraPeerConnections();
   }
   if (typeof renderGroupCallVideoCards === 'function') {
     renderGroupCallVideoCards();
@@ -3770,24 +4146,37 @@ async function handleJoin() {
 
   const activeSpaceId = (activeRoom && activeRoom.slug) || new URLSearchParams(window.location.search).get('room') || 'default-office';
   const activePreset = (activeRoom && activeRoom.preset) || 'reception';
+  const charId = selectedCharacter ? selectedCharacter.id : 'char_1';
+  const charSprite = selectedCharacter ? selectedCharacter.sprite : 'assets/characters/char_1_dev.png';
+
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.resetToDefaultSpawn === 'function') {
+    window.mapEngineInstance.resetToDefaultSpawn();
+  }
+
+  saveMapSession({
+    joined: true,
+    name,
+    spaceId: activeSpaceId,
+    roomPreset: activePreset,
+    roomName: (activeRoom && activeRoom.name) || '',
+    characterId: charId,
+    sprite: charSprite
+  });
 
   // Network: Emit PLAYER_JOIN to Server (TCP via WebSocket)
   if (socket && socket.connected) {
-    const spawnX = window.mapEngineInstance ? window.mapEngineInstance.player.x : 1952;
-    const spawnY = window.mapEngineInstance ? window.mapEngineInstance.player.y : 2432;
-    const spawnDir = window.mapEngineInstance ? window.mapEngineInstance.player.direction : 'down';
-
+    window.__pendingAutoJoinData = null;
     socket.emit('PLAYER_JOIN', {
       name: name,
       spaceId: activeSpaceId,
       roomPreset: activePreset,
       email: (window.currentAuthUser && window.currentAuthUser.email) || '',
       avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
-      characterId: selectedCharacter ? selectedCharacter.id : 'char_1',
-      sprite: selectedCharacter ? selectedCharacter.sprite : 'assets/characters/char_1_dev.png',
-      x: spawnX,
-      y: spawnY,
-      direction: spawnDir,
+      characterId: charId,
+      sprite: charSprite,
+      x: 1952,
+      y: 2432,
+      direction: 'up',
       isCameraOn: !!isCameraOn
     });
     if (isCameraOn && mediaStream) {
@@ -3801,6 +4190,14 @@ async function handleJoin() {
       }
       socket.emit('CAMERA_STATE', { isCameraOn: true });
     }
+  } else {
+    window.__pendingAutoJoinData = {
+      name,
+      spaceId: activeSpaceId,
+      roomPreset: activePreset,
+      characterId: charId,
+      sprite: charSprite
+    };
   }
 
   setupNetworkMovementSync();
@@ -3808,14 +4205,12 @@ async function handleJoin() {
   if (typeof window.setOfflineMode === 'function') {
     window.setOfflineMode(false, { skipEmit: true, silent: true });
   }
-  switchView('office');
+  switchView('office', { roomSlug: activeSpaceId !== 'default-office' ? activeSpaceId : '' });
   updateOnlineRoster();
 
   // Trigger celestial glowing summoning spawn effect for local player
   if (window.mapEngineInstance && typeof window.mapEngineInstance.triggerSpawnEffect === 'function') {
-    const spawnX = window.mapEngineInstance.player.x;
-    const spawnY = window.mapEngineInstance.player.y;
-    window.mapEngineInstance.triggerSpawnEffect(spawnX, spawnY, window.mapEngineInstance.player, true);
+    window.mapEngineInstance.triggerSpawnEffect(1952, 2432, window.mapEngineInstance.player, true);
   }
 }
 window.handleJoin = handleJoin;
@@ -4476,6 +4871,7 @@ function ensureLobbyBgmAudio() {
 
 function shouldPlayLobbyMusic() {
   if (document.visibilityState === 'hidden') return false;
+  if (window.isLocalOffline) return false;
   if (!officeView || officeView.classList.contains('hidden')) return false;
 
   const inCall = (window.activeCallPeers && window.activeCallPeers.size > 0) || !!window.activeProximityPeer;
@@ -4588,11 +4984,11 @@ function getActiveRoomInviteUrl() {
     || '';
   const cleanSlug = String(slug).trim();
   return cleanSlug
-    ? `${window.location.origin}/?room=${encodeURIComponent(cleanSlug)}`
+    ? `${window.location.origin}/character?room=${encodeURIComponent(cleanSlug)}`
     : `${window.location.origin}/`;
 }
 
-function setActiveWorkspaceRoom(roomOrName) {
+function setActiveWorkspaceRoom(roomOrName, options = {}) {
   const roomObj = typeof roomOrName === 'string'
     ? { name: roomOrName.trim(), slug: (window.currentCreatedRoom && window.currentCreatedRoom.slug) || '' }
     : (roomOrName || {});
@@ -4602,10 +4998,12 @@ function setActiveWorkspaceRoom(roomOrName) {
       ...(window.currentCreatedRoom && window.currentCreatedRoom.slug === roomObj.slug ? window.currentCreatedRoom : {}),
       ...roomObj
     };
-    try {
-      const nextUrl = `${window.location.pathname}?room=${encodeURIComponent(roomObj.slug)}`;
-      window.history.replaceState(null, '', nextUrl);
-    } catch (_) {}
+    if (!options.skipUrlSync && (window.currentActiveView === 'prejoin' || isWorkspaceView(window.currentActiveView))) {
+      try {
+        const nextUrl = `${window.location.pathname}?room=${encodeURIComponent(roomObj.slug)}`;
+        window.history.replaceState({ view: window.currentActiveView, room: roomObj.slug }, '', nextUrl);
+      } catch (_) {}
+    }
   }
 
   const displayName = (roomObj.name || '').trim();
@@ -4705,6 +5103,8 @@ function syncGatherAvatarMenuState() {
   const offlineIcon = document.getElementById('gatherMenuOfflineIcon');
   const offlineDot = document.getElementById('gatherMenuOfflineDot');
   const offlinePill = document.getElementById('offlineStatusPill');
+  const offlineOverlay = document.getElementById('offlineMapOverlay');
+  const officeScreen = document.getElementById('officeView');
 
   const displayName = (userNameInput && userNameInput.value.trim()) || 'Quốc Vinh';
   if (userNameEl) userNameEl.textContent = displayName;
@@ -4747,7 +5147,13 @@ function syncGatherAvatarMenuState() {
     offlineDot.classList.toggle('is-offline', isOff);
   }
   if (offlinePill) {
-    offlinePill.classList.toggle('hidden', !isOff);
+    offlinePill.classList.add('hidden');
+  }
+  if (offlineOverlay) {
+    offlineOverlay.classList.toggle('hidden', !isOff);
+  }
+  if (officeScreen) {
+    officeScreen.classList.toggle('is-map-offline', isOff);
   }
 
   document.querySelectorAll('.dock-logo-btn').forEach((btn) => {
@@ -4774,6 +5180,9 @@ function setOfflineMode(nextOffline, options = {}) {
 
   syncGatherAvatarMenuState();
   updateOnlineRoster();
+  if (typeof window.syncLobbyMusicState === 'function') {
+    window.syncLobbyMusicState();
+  }
 
   if (changed && !options.silent && typeof showRoomBannerToast === 'function') {
     showRoomBannerToast(
@@ -4833,13 +5242,15 @@ async function leaveWorkspaceToRoomSelector() {
   if (window.mapEngineInstance && typeof window.mapEngineInstance.setRemotePlayers === 'function') {
     window.mapEngineInstance.setRemotePlayers([]);
   }
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.resetToDefaultSpawn === 'function') {
+    window.mapEngineInstance.resetToDefaultSpawn();
+  }
 
+  window.__pendingAutoJoinData = null;
+  clearMapSession();
   window.currentCreatedRoom = null;
-  try {
-    window.history.replaceState(null, '', window.location.pathname);
-  } catch (_) {}
 
-  switchView('createRoom');
+  switchView('createRoom', { roomSlug: '' });
 }
 
 function setupGatherAvatarDropdown() {
@@ -4847,6 +5258,7 @@ function setupGatherAvatarDropdown() {
   const offlineBtn = document.getElementById('gatherMenuOfflineBtn');
   const leaveRoomBtn = document.getElementById('gatherMenuLeaveRoomBtn');
   const backOnlineBtn = document.getElementById('backOnlineBtn');
+  const offlineReturnBtn = document.getElementById('offlineReturnBtn');
   if (!menu) return;
 
   let currentAnchorBtn = null;
@@ -4904,6 +5316,12 @@ function setupGatherAvatarDropdown() {
 
   if (backOnlineBtn) {
     backOnlineBtn.addEventListener('click', () => {
+      setOfflineMode(false);
+    });
+  }
+
+  if (offlineReturnBtn) {
+    offlineReturnBtn.addEventListener('click', () => {
       setOfflineMode(false);
     });
   }

@@ -771,14 +771,21 @@
   }
 
   function goToWorkspaceFlow(roomOrCode = '') {
+    let targetSlug = '';
+    if (roomOrCode && typeof roomOrCode === 'object') {
+      targetSlug = String(roomOrCode.slug || '').trim();
+    } else {
+      targetSlug = String(roomOrCode || '').trim();
+    }
+
     if (typeof window.setActiveWorkspaceRoom === 'function') {
       if (roomOrCode && typeof roomOrCode === 'object') {
-        window.setActiveWorkspaceRoom(roomOrCode);
-      } else if (String(roomOrCode || '').trim()) {
-        window.setActiveWorkspaceRoom(String(roomOrCode).trim());
+        window.setActiveWorkspaceRoom(roomOrCode, { skipUrlSync: true });
+      } else if (targetSlug) {
+        window.setActiveWorkspaceRoom(targetSlug, { skipUrlSync: true });
       }
     } else if (roomOrCode) {
-      const nameVal = typeof roomOrCode === 'object' ? (roomOrCode.name || '') : String(roomOrCode).trim();
+      const nameVal = typeof roomOrCode === 'object' ? (roomOrCode.name || '') : targetSlug;
       if (nameVal) {
         const roomTitleEl = document.querySelector('#prejoinView .room-title');
         const welcomeEl = document.querySelector('#prejoinView .welcome-heading');
@@ -788,7 +795,7 @@
     }
 
     if (typeof window.switchView === 'function') {
-      window.switchView('prejoin');
+      window.switchView('prejoin', targetSlug ? { roomSlug: targetSlug } : {});
     } else {
       const landing = document.getElementById('landingView');
       const prejoin = document.getElementById('prejoinView');
@@ -977,6 +984,86 @@
     revealTargets.forEach((el) => io.observe(el));
   }
 
+  function initTextWaveEffects() {
+    const landingView = document.getElementById('landingView');
+    if (!landingView) return;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    const splitTextNodesToWave = (el) => {
+      if (!el || el.dataset.waveSplit === '1') return;
+      el.dataset.waveSplit = '1';
+      let charCounter = 0;
+
+      const wrapTextNode = (textNode) => {
+        const raw = textNode.nodeValue;
+        if (!raw || !raw.trim()) return;
+        const frag = document.createDocumentFragment();
+        const tokens = raw.split(/(\s+)/);
+        tokens.forEach((tok) => {
+          if (!tok) return;
+          if (/^\s+$/.test(tok)) {
+            frag.appendChild(document.createTextNode(tok));
+            return;
+          }
+          const wordSpan = document.createElement('span');
+          wordSpan.className = 'gs-wave-word';
+          for (const ch of tok) {
+            const chSpan = document.createElement('span');
+            chSpan.className = 'gs-wave-char';
+            chSpan.style.setProperty('--char-i', String(charCounter % 32));
+            chSpan.textContent = ch;
+            wordSpan.appendChild(chSpan);
+            charCounter++;
+          }
+          frag.appendChild(wordSpan);
+        });
+        textNode.parentNode.replaceChild(frag, textNode);
+      };
+
+      const walk = (node) => {
+        const children = Array.from(node.childNodes);
+        children.forEach((child) => {
+          if (child.nodeType === Node.TEXT_NODE) {
+            wrapTextNode(child);
+          } else if (
+            child.nodeType === Node.ELEMENT_NODE &&
+            !child.classList.contains('gs-title-accent') &&
+            !child.classList.contains('gs-wave-word')
+          ) {
+            walk(child);
+          }
+        });
+      };
+
+      walk(el);
+    };
+
+    const headingSelectors = [
+      '.gs-brand-name',
+      '.gs-hero-title',
+      '.gs-fact-item dt',
+      '.gs-section-title',
+      '.gs-cap-copy strong',
+      '.gs-step-inner h3',
+      '.gs-cta-copy h2'
+    ];
+    landingView.querySelectorAll(headingSelectors.join(', ')).forEach(splitTextNodesToWave);
+
+    const sweepSelectors = [
+      '.gs-nav-link',
+      '.gs-hero-subtitle',
+      '.gs-fact-item dd',
+      '.gs-section-desc',
+      '.gs-cap-copy span',
+      '.gs-step-inner p',
+      '.gs-cta-copy p'
+    ];
+    landingView.querySelectorAll(sweepSelectors.join(', ')).forEach((el) => {
+      el.classList.add('gs-text-wave-sweep');
+    });
+  }
+
   function initCursorEffects(viewEl, bgCanvas, fgCanvas) {
     if (!viewEl || !bgCanvas || !fgCanvas) return null;
 
@@ -999,6 +1086,63 @@
     const particles = [];
     const bursts = [];
     const cellGlows = new Map();
+    const gridBeams = [];
+    const floaters = [];
+    const SHAPE_TYPES = ['circle', 'ring', 'diamond', 'plus'];
+
+    const initFloaters = () => {
+      floaters.length = 0;
+      const count = 24;
+      for (let i = 0; i < count; i++) {
+        floaters.push({
+          x: Math.random() * (width || window.innerWidth),
+          y: Math.random() * (height || window.innerHeight),
+          vx: (Math.random() - 0.5) * 26,
+          vy: -14 - Math.random() * 24,
+          size: 5 + Math.random() * 11,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 1.1,
+          phase: Math.random() * Math.PI * 2,
+          hueOffset: (i * 31) % 360,
+          alpha: 0.22 + Math.random() * 0.26,
+          shape: SHAPE_TYPES[i % SHAPE_TYPES.length]
+        });
+      }
+    };
+
+    const spawnGridBeam = () => {
+      const w = width || window.innerWidth;
+      const h = height || window.innerHeight;
+      const horizontal = Math.random() > 0.45;
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      const speed = 150 + Math.random() * 190;
+      if (horizontal) {
+        const maxRow = Math.max(2, Math.floor(h / GRID_SIZE));
+        const row = Math.floor(Math.random() * maxRow);
+        gridBeams.push({
+          horizontal: true,
+          x: dir > 0 ? -90 : w + 90,
+          y: row * GRID_SIZE,
+          dir,
+          speed,
+          len: 70 + Math.random() * 85,
+          hue: (hue + Math.random() * 140) % 360
+        });
+      } else {
+        const maxCol = Math.max(2, Math.floor(w / GRID_SIZE));
+        const col = Math.floor(Math.random() * maxCol);
+        gridBeams.push({
+          horizontal: false,
+          x: col * GRID_SIZE,
+          y: dir > 0 ? -90 : h + 90,
+          dir,
+          speed,
+          len: 70 + Math.random() * 85,
+          hue: (hue + Math.random() * 140) % 360
+        });
+      }
+      if (gridBeams.length > 14) gridBeams.shift();
+    };
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1092,9 +1236,13 @@
 
     window.addEventListener('resize', resize, { passive: true });
     resize();
+    initFloaters();
+    for (let i = 0; i < 6; i++) spawnGridBeam();
 
     let lastTs = performance.now();
     let ambientAcc = 0;
+    let beamAcc = 0;
+    let orbitAcc = 0;
 
     const tick = (now) => {
       requestAnimationFrame(tick);
@@ -1119,27 +1267,158 @@
       smooth.x += (pointer.x - smooth.x) * Math.min(1, dt * 12);
       smooth.y += (pointer.y - smooth.y) * Math.min(1, dt * 12);
 
+      // Autonomous dual light beacons orbiting across the architectural grid
+      const tSec = now * 0.001;
+      const beacon1X = width * (0.28 + 0.22 * Math.sin(tSec * 0.55));
+      const beacon1Y = height * (0.34 + 0.24 * Math.cos(tSec * 0.43));
+      const beacon2X = width * (0.72 + 0.20 * Math.cos(tSec * 0.48));
+      const beacon2Y = height * (0.64 + 0.22 * Math.sin(tSec * 0.61));
+
+      const scrollYNow = viewEl.scrollTop || 0;
+      orbitAcc += dt;
+      if (orbitAcc >= 0.09) {
+        orbitAcc = 0;
+        touchCell(Math.floor(beacon1X / GRID_SIZE), Math.floor((beacon1Y + scrollYNow) / GRID_SIZE), 0.36, (hue + 40) % 360);
+        touchCell(Math.floor(beacon2X / GRID_SIZE), Math.floor((beacon2Y + scrollYNow) / GRID_SIZE), 0.34, (hue + 190) % 360);
+      }
+
+      beamAcc += dt;
+      if (beamAcc >= 0.55) {
+        beamAcc = 0;
+        spawnGridBeam();
+      }
+
       ambientAcc += dt;
       if (ambientAcc >= 0.085) {
         ambientAcc = 0;
-        if (particles.length < 28) {
+        if (particles.length < 32) {
           spawnParticles(smooth.x + (Math.random() - 0.5) * 28, smooth.y + (Math.random() - 0.5) * 28, 1, 0.55, hue);
+        }
+        if (Math.random() > 0.45 && particles.length < 44) {
+          spawnParticles(beacon1X, beacon1Y, 1, 0.45, (hue + 60) % 360);
         }
       }
 
       const isDark = viewEl.classList.contains('gs-dark');
       const scrollY = viewEl.scrollTop || 0;
 
-      // 1. Background Grid Square Highlighter & Soft Rainbow Spotlight
+      // 1. Background Grid Square Highlighter, Orbiting Aurora Beacons & Grid-Runner Beams
       bgCtx.clearRect(0, 0, width, height);
 
-      const auraRadius = 280;
-      const auraGrad = bgCtx.createRadialGradient(smooth.x, smooth.y, 10, smooth.x, smooth.y, auraRadius);
-      auraGrad.addColorStop(0, `hsla(${hue}, 92%, ${isDark ? 62 : 58}%, ${isDark ? 0.22 : 0.16})`);
-      auraGrad.addColorStop(0.45, `hsla(${(hue + 75) % 360}, 90%, ${isDark ? 60 : 56}%, ${isDark ? 0.12 : 0.09})`);
-      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      bgCtx.fillStyle = auraGrad;
-      bgCtx.fillRect(smooth.x - auraRadius, smooth.y - auraRadius, auraRadius * 2, auraRadius * 2);
+      [
+        { x: smooth.x, y: smooth.y, r: 280, h1: hue, h2: (hue + 75) % 360, a1: isDark ? 0.22 : 0.16 },
+        { x: beacon1X, y: beacon1Y, r: 220, h1: (hue + 90) % 360, h2: (hue + 165) % 360, a1: isDark ? 0.16 : 0.12 },
+        { x: beacon2X, y: beacon2Y, r: 210, h1: (hue + 210) % 360, h2: (hue + 280) % 360, a1: isDark ? 0.15 : 0.11 }
+      ].forEach((spot) => {
+        const g = bgCtx.createRadialGradient(spot.x, spot.y, 10, spot.x, spot.y, spot.r);
+        g.addColorStop(0, `hsla(${spot.h1}, 92%, ${isDark ? 62 : 58}%, ${spot.a1})`);
+        g.addColorStop(0.45, `hsla(${spot.h2}, 90%, ${isDark ? 60 : 56}%, ${spot.a1 * 0.55})`);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        bgCtx.fillStyle = g;
+        bgCtx.fillRect(spot.x - spot.r, spot.y - spot.r, spot.r * 2, spot.r * 2);
+      });
+
+      // Autonomous glowing geometric floaters drifting smoothly
+      for (let i = 0; i < floaters.length; i++) {
+        const f = floaters[i];
+        f.x += (f.vx + Math.sin(tSec * 0.8 + f.phase) * 14) * dt;
+        f.y += f.vy * dt;
+        f.rot += f.vRot * dt;
+        if (f.y < -30) {
+          f.y = height + 30;
+          f.x = Math.random() * width;
+        }
+        if (f.x < -30) f.x = width + 30;
+        if (f.x > width + 30) f.x = -30;
+
+        const fh = (hue + f.hueOffset) % 360;
+        const pulse = 0.72 + 0.28 * Math.sin(tSec * 1.9 + f.phase);
+        const fa = f.alpha * pulse * (isDark ? 1.15 : 0.9);
+        bgCtx.save();
+        bgCtx.translate(f.x, f.y);
+        bgCtx.rotate(f.rot);
+        bgCtx.strokeStyle = `hsla(${fh}, 90%, ${isDark ? 68 : 54}%, ${fa})`;
+        bgCtx.fillStyle = `hsla(${fh}, 90%, ${isDark ? 66 : 56}%, ${fa * 0.36})`;
+        bgCtx.lineWidth = 1.5;
+        bgCtx.beginPath();
+        if (f.shape === 'circle') {
+          bgCtx.arc(0, 0, f.size * 0.52, 0, Math.PI * 2);
+          bgCtx.fill();
+        } else if (f.shape === 'ring') {
+          bgCtx.arc(0, 0, f.size * 0.65, 0, Math.PI * 2);
+          bgCtx.stroke();
+        } else if (f.shape === 'diamond') {
+          const s = f.size * 0.65;
+          bgCtx.moveTo(0, -s);
+          bgCtx.lineTo(s, 0);
+          bgCtx.lineTo(0, s);
+          bgCtx.lineTo(-s, 0);
+          bgCtx.closePath();
+          bgCtx.fill();
+          bgCtx.stroke();
+        } else {
+          const s = f.size * 0.55;
+          bgCtx.moveTo(-s, 0);
+          bgCtx.lineTo(s, 0);
+          bgCtx.moveTo(0, -s);
+          bgCtx.lineTo(0, s);
+          bgCtx.stroke();
+        }
+        bgCtx.restore();
+      }
+
+      // Autonomous glowing energy beams traveling along architectural grid lines
+      for (let i = gridBeams.length - 1; i >= 0; i--) {
+        const bm = gridBeams[i];
+        if (bm.horizontal) {
+          bm.x += bm.dir * bm.speed * dt;
+          if ((bm.dir > 0 && bm.x - bm.len > width + 40) || (bm.dir < 0 && bm.x + bm.len < -40)) {
+            gridBeams.splice(i, 1);
+            continue;
+          }
+          const gy = bm.y - (scrollY % GRID_SIZE);
+          const x0 = bm.x;
+          const x1 = bm.x - bm.dir * bm.len;
+          const grad = bgCtx.createLinearGradient(x0, gy, x1, gy);
+          grad.addColorStop(0, `hsla(${bm.hue}, 96%, ${isDark ? 72 : 55}%, ${isDark ? 0.85 : 0.7})`);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          bgCtx.save();
+          bgCtx.strokeStyle = grad;
+          bgCtx.lineWidth = 2.2;
+          bgCtx.beginPath();
+          bgCtx.moveTo(x0, gy);
+          bgCtx.lineTo(x1, gy);
+          bgCtx.stroke();
+          bgCtx.fillStyle = `hsla(${bm.hue}, 100%, ${isDark ? 78 : 60}%, 0.92)`;
+          bgCtx.beginPath();
+          bgCtx.arc(x0, gy, 2.8, 0, Math.PI * 2);
+          bgCtx.fill();
+          bgCtx.restore();
+        } else {
+          bm.y += bm.dir * bm.speed * dt;
+          if ((bm.dir > 0 && bm.y - bm.len > height + 40) || (bm.dir < 0 && bm.y + bm.len < -40)) {
+            gridBeams.splice(i, 1);
+            continue;
+          }
+          const y0 = bm.y;
+          const y1 = bm.y - bm.dir * bm.len;
+          const grad = bgCtx.createLinearGradient(bm.x, y0, bm.x, y1);
+          grad.addColorStop(0, `hsla(${bm.hue}, 96%, ${isDark ? 72 : 55}%, ${isDark ? 0.85 : 0.7})`);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          bgCtx.save();
+          bgCtx.strokeStyle = grad;
+          bgCtx.lineWidth = 2.2;
+          bgCtx.beginPath();
+          bgCtx.moveTo(bm.x, y0);
+          bgCtx.lineTo(bm.x, y1);
+          bgCtx.stroke();
+          bgCtx.fillStyle = `hsla(${bm.hue}, 100%, ${isDark ? 78 : 60}%, 0.92)`;
+          bgCtx.beginPath();
+          bgCtx.arc(bm.x, y0, 2.8, 0, Math.PI * 2);
+          bgCtx.fill();
+          bgCtx.restore();
+        }
+      }
 
       for (const [key, cell] of cellGlows) {
         cell.alpha -= dt * 1.45;
@@ -1415,7 +1694,7 @@
 
       if (prevTitle) prevTitle.textContent = safeName;
       if (prevSlugLabel) prevSlugLabel.textContent = `/${safeSlug}`;
-      if (prevInviteUrl) prevInviteUrl.textContent = `/?room=${safeSlug}`;
+      if (prevInviteUrl) prevInviteUrl.textContent = `/character?room=${safeSlug}`;
       if (prevPresetTag) prevPresetTag.textContent = presetInfo.label;
       if (presetHint) presetHint.textContent = `${presetInfo.label} selected`;
 
@@ -1508,7 +1787,7 @@
             copyBtn.title = 'Copy room invite link';
             copyBtn.textContent = 'Copy';
             copyBtn.addEventListener('click', () => {
-              const url = `${window.location.origin}/?room=${encodeURIComponent(rm.slug || rm.id)}`;
+              const url = `${window.location.origin}/character?room=${encodeURIComponent(rm.slug || rm.id)}`;
               if (typeof window.copyTextSafe === 'function') {
                 window.copyTextSafe(url);
               } else if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1620,7 +1899,7 @@
         try {
           const savedRoom = await persistCurrentRoom();
           if (!savedRoom) return;
-          const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(savedRoom.slug)}`;
+          const inviteUrl = `${window.location.origin}/character?room=${encodeURIComponent(savedRoom.slug)}`;
           if (typeof window.copyTextSafe === 'function') {
             await window.copyTextSafe(inviteUrl);
           } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -1631,7 +1910,7 @@
             clearTimeout(toastTimer);
             toastTimer = setTimeout(() => copyToast.classList.add('hidden'), 2600);
           }
-          popPreviewToast(`Invite link copied! /?room=${savedRoom.slug}`);
+          popPreviewToast(`Invite link copied! /character?room=${savedRoom.slug}`);
           if (crCursorFx && typeof crCursorFx.spawnBurst === 'function') {
             const r = copyBtn.getBoundingClientRect();
             crCursorFx.spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 16);
@@ -1750,6 +2029,10 @@
 
   function applyInviteParamIfPresent() {
     try {
+      const currentView = typeof window.resolveViewFromLocation === 'function'
+        ? window.resolveViewFromLocation()
+        : 'landing';
+      if (currentView !== 'landing') return;
       const slug = new URLSearchParams(window.location.search).get('room');
       if (!slug || !slug.trim()) return;
       const cleanSlug = slug.trim();
@@ -1875,6 +2158,7 @@
     const landingEl = document.getElementById('landingView');
     const createRoomEl = document.getElementById('createRoomView');
     const signUpEl = document.getElementById('signUpView');
+    const prejoinEl = document.getElementById('prejoinView');
     const landingCursorFx = initCursorEffects(
       landingEl,
       document.getElementById('gsCursorFxCanvas'),
@@ -1890,12 +2174,19 @@
       document.getElementById('suCursorFxCanvas'),
       document.getElementById('suCursorSparksCanvas')
     );
+    const pjCursorFx = initCursorEffects(
+      prejoinEl,
+      document.getElementById('pjCursorFxCanvas'),
+      document.getElementById('pjCursorSparksCanvas')
+    );
     initLandingThemeToggle({
       landingView: landingCursorFx ? landingCursorFx.spawnBurst : null,
       createRoomView: crCursorFx ? crCursorFx.spawnBurst : null,
-      signUpView: suCursorFx ? suCursorFx.spawnBurst : null
+      signUpView: suCursorFx ? suCursorFx.spawnBurst : null,
+      prejoinView: pjCursorFx ? pjCursorFx.spawnBurst : null
     });
     initInteractiveMotion();
+    initTextWaveEffects();
     initPopupInteractions();
     initCreateRoomView(crCursorFx);
     initSignUpView(suCursorFx);
