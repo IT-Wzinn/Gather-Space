@@ -115,6 +115,14 @@ app.delete('/api/rooms', (_req, res) => {
   return res.json({ status: 'ok', rooms: [] });
 });
 
+app.post('/api/rooms/history', (req, res) => {
+  const saved = db.recordRoomVisit(req.body || {});
+  if (!saved) {
+    return res.status(400).json({ status: 'error', message: 'Invalid room payload.' });
+  }
+  return res.json({ status: 'ok', room: saved });
+});
+
 // Google OAuth 2.0 & GIS Token & Signed Session Auth routes
 registerAuthRoutes(app);
 
@@ -186,6 +194,20 @@ io.on('connection', (socket) => {
       id: socket.id,
       email: player.email,
       avatarUrl: player.avatarUrl
+    });
+  });
+
+  socket.on('PLAYER_STATUS_UPDATE', (statusData = {}) => {
+    const player = worldState.getPlayer(socket.id);
+    if (!player) return;
+    const isOffline = Boolean(statusData.isOffline);
+    player.isOffline = isOffline;
+    if (isOffline && typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
+      registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
+    }
+    socket.to(`space_${player.spaceId || 'default-office'}`).emit('PLAYER_STATUS_UPDATED', {
+      id: socket.id,
+      isOffline
     });
   });
 

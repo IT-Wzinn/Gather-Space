@@ -100,6 +100,7 @@ class MapEngine {
       direction: 'up', // 'down', 'left', 'right', 'up'
       isMoving: false,
       isSitting: false,
+      isOffline: false,
       seatId: null,
       frameIndex: 0,
       animTimer: 0,
@@ -271,6 +272,12 @@ class MapEngine {
     }
   }
 
+  setLocalOfflineState(isOffline) {
+    if (!this.player) return;
+    this.player.isOffline = !!isOffline;
+    this.evaluateGroupCalls();
+  }
+
   // --- Network Multiplayer Methods (Phase 2) ---
   getRemoteSprite(spritePath) {
     const path = spritePath || 'assets/characters/char_1_dev.png';
@@ -311,6 +318,7 @@ class MapEngine {
       callLockedWith: p.callLockedWith || null,
       lockedWithIds: Array.isArray(p.lockedWithIds) ? p.lockedWithIds : [],
       isCameraOn: !!p.isCameraOn,
+      isOffline: !!p.isOffline && !p.isNpc,
       isNpc: !!p.isNpc,
       isPet,
       hideName,
@@ -340,9 +348,11 @@ class MapEngine {
       if (data.seatId !== undefined) rp.seatId = data.seatId;
       if (data.currentRoom !== undefined) rp.currentRoom = data.currentRoom;
       if (data.isCallLocked !== undefined) rp.isCallLocked = !!data.isCallLocked;
+      const prevIsOffline = !!rp.isOffline;
       if (data.callLockedWith !== undefined) rp.callLockedWith = data.callLockedWith;
       if (Array.isArray(data.lockedWithIds)) rp.lockedWithIds = data.lockedWithIds;
       if (data.isCameraOn !== undefined) rp.isCameraOn = !!data.isCameraOn;
+      if (data.isOffline !== undefined && !rp.isNpc) rp.isOffline = !!data.isOffline;
 
       // Immediately sync group/seated calls even if tab rAF is throttled in background
       if (!rp.isNpc) {
@@ -352,6 +362,7 @@ class MapEngine {
         if (
           prevSitting !== !!rp.isSitting || prevSeatId !== (rp.seatId || null)
           || prevRoom !== (rp.currentRoom || null)
+          || prevIsOffline !== !!rp.isOffline
           || Math.abs(rp.x - prevX) > 8 || Math.abs(rp.y - prevY) > 8
         ) {
           this.evaluateGroupCalls();
@@ -1841,6 +1852,15 @@ class MapEngine {
    */
   evaluateGroupCalls() {
     if (!this.remotePlayers) return;
+    if (this.player && this.player.isOffline) {
+      if (typeof window.syncGroupCallPeers === 'function') {
+        const hadActive = !!(window.activeCallPeers && window.activeCallPeers.size > 0) || !!window.activeProximityPeer;
+        if (hadActive) {
+          window.syncGroupCallPeers([]);
+        }
+      }
+      return;
+    }
     const SEATED_CALL_DIST = 210;
     const PROXIMITY_LEAVE_DIST = 225;
     const myId = window.socket ? window.socket.id : null;
@@ -1851,7 +1871,7 @@ class MapEngine {
     if (!this._lockedNoticeShownIds) this._lockedNoticeShownIds = new Set();
 
     for (const rp of this.remotePlayers.values()) {
-      if (rp.isNpc) continue;
+      if (rp.isNpc || rp.isOffline) continue;
 
       const dist = Math.hypot(this.player.x - rp.x, this.player.y - rp.y);
       const rpRoom = this.getRoomAtPosition(rp.x, rp.y);
@@ -3722,10 +3742,13 @@ class MapEngine {
       ctx.restore();
     }
 
+    const isRemoteOffline = !!rp.isOffline && !rp.isNpc;
+    const offlineSpriteAlpha = isRemoteOffline ? 0.34 : 1.0;
+
     // Drop shadow under player feet
     ctx.save();
-    if (spawnEffect) {
-      ctx.globalAlpha = spawnAlpha;
+    if (spawnEffect || isRemoteOffline) {
+      ctx.globalAlpha = (spawnEffect ? spawnAlpha : 1.0) * offlineSpriteAlpha;
     }
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
@@ -3752,8 +3775,12 @@ class MapEngine {
     const spriteReady = spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0;
 
     ctx.save();
-    if (spawnEffect && spawnGlow > 0) {
+    if (isRemoteOffline) {
+      ctx.globalAlpha = (spawnEffect && spawnGlow > 0 ? spawnAlpha : 1.0) * offlineSpriteAlpha;
+    } else if (spawnEffect && spawnGlow > 0) {
       ctx.globalAlpha = spawnAlpha;
+    }
+    if (spawnEffect && spawnGlow > 0) {
       ctx.shadowColor = 'rgba(56, 189, 248, 1.0)';
       ctx.shadowBlur = 26 * spawnGlow;
     } else if (isSelected) {
@@ -3816,16 +3843,16 @@ class MapEngine {
     }
 
     // Name badge or live overhead webcam bubble for remote player in active call
-    const remoteCallActive = !rp.isNpc && !!rp.isCameraOn
+    const remoteCallActive = !rp.isNpc && !isRemoteOffline && !!rp.isCameraOn
       && ((window.activeCallPeers && window.activeCallPeers.has(rp.id))
         || (window.activeProximityPeer && window.activeProximityPeer.id === rp.id));
     const remoteVidEl = remoteCallActive ? this.getRemoteVideoElementForPeer(rp.id) : null;
     const drawRemoteCamBubble = !!(remoteCallActive && remoteVidEl && remoteVidEl.videoWidth > 0);
 
     const hideNameBadge = !!(rp.hideName || rp.isPet || !rp.name);
-    if (spawnEffect && spawnAlpha < 1.0) {
+    if ((spawnEffect && spawnAlpha < 1.0) || isRemoteOffline) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, (spawnAlpha - 0.2) / 0.8);
+      ctx.globalAlpha = (spawnEffect && spawnAlpha < 1.0 ? Math.max(0, (spawnAlpha - 0.2) / 0.8) : 1.0) * (isRemoteOffline ? 0.72 : 1.0);
       if (drawRemoteCamBubble) this.renderVideoBubble(ctx, rp, remoteVidEl, rp.name);
       else if (!hideNameBadge) this.renderNameBadge(ctx, rp, true, isSelected);
       ctx.restore();
@@ -3870,10 +3897,13 @@ class MapEngine {
       spawnGlow = Math.max(0, 1.0 - progress);
     }
 
+    const isLocalOffline = !!p.isOffline;
+    const offlineSpriteAlpha = isLocalOffline ? 0.34 : 1.0;
+
     // Drop shadow under player feet
     ctx.save();
-    if (spawnEffect) {
-      ctx.globalAlpha = spawnAlpha;
+    if (spawnEffect || isLocalOffline) {
+      ctx.globalAlpha = (spawnEffect ? spawnAlpha : 1.0) * offlineSpriteAlpha;
     }
     ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
@@ -3882,8 +3912,12 @@ class MapEngine {
     ctx.restore();
 
     ctx.save();
-    if (spawnEffect && spawnGlow > 0) {
+    if (isLocalOffline) {
+      ctx.globalAlpha = (spawnEffect && spawnGlow > 0 ? spawnAlpha : 1.0) * offlineSpriteAlpha;
+    } else if (spawnEffect && spawnGlow > 0) {
       ctx.globalAlpha = spawnAlpha;
+    }
+    if (spawnEffect && spawnGlow > 0) {
       ctx.shadowColor = 'rgba(56, 189, 248, 1.0)';
       ctx.shadowBlur = 26 * spawnGlow;
     }
@@ -3941,17 +3975,18 @@ class MapEngine {
     }
 
     // 3. Render Name Badge or Video Bubble
-    if (spawnEffect && spawnAlpha < 1.0) {
+    const showLocalCam = this.isCameraActive && !isLocalOffline;
+    if ((spawnEffect && spawnAlpha < 1.0) || isLocalOffline) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, (spawnAlpha - 0.2) / 0.8);
-      if (this.isCameraActive) {
+      ctx.globalAlpha = (spawnEffect && spawnAlpha < 1.0 ? Math.max(0, (spawnAlpha - 0.2) / 0.8) : 1.0) * (isLocalOffline ? 0.72 : 1.0);
+      if (showLocalCam) {
         this.renderVideoBubble(ctx, p);
       } else {
         this.renderNameBadge(ctx, p);
       }
       ctx.restore();
     } else {
-      if (this.isCameraActive) {
+      if (showLocalCam) {
         this.renderVideoBubble(ctx, p);
       } else {
         this.renderNameBadge(ctx, p);
@@ -3960,7 +3995,9 @@ class MapEngine {
   }
 
   renderNameBadge(ctx, p, isRemote = false, isSelected = false) {
-    const name = p.name || 'Người dùng';
+    const isOffline = !!p.isOffline && !p.isNpc;
+    const baseName = p.name || 'Người dùng';
+    const name = isOffline ? `${baseName} (Offline)` : baseName;
     ctx.font = 'bold 11px sans-serif';
     const textW = ctx.measureText(name).width;
     const badgeW = textW + 16;
@@ -3968,13 +4005,22 @@ class MapEngine {
     const bx = p.x - badgeW / 2;
     const by = p.y - p.height - 18;
 
-    // Dark pill background (distinct border for remote players)
-    ctx.fillStyle = isRemote ? 'rgba(30, 41, 59, 0.90)' : 'rgba(15, 23, 42, 0.88)';
+    // Dark pill background (distinct border for remote players or offline state)
+    ctx.fillStyle = isOffline
+      ? 'rgba(15, 23, 42, 0.68)'
+      : (isRemote ? 'rgba(30, 41, 59, 0.90)' : 'rgba(15, 23, 42, 0.88)');
     ctx.beginPath();
     ctx.roundRect(bx, by, badgeW, badgeH, 9);
     ctx.fill();
 
-    if (isSelected) {
+    if (isOffline) {
+      ctx.save();
+      ctx.setLineDash([3, 2]);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    } else if (isSelected) {
       ctx.save();
       ctx.shadowColor = '#38bdf8';
       ctx.shadowBlur = 12;
@@ -3988,8 +4034,13 @@ class MapEngine {
       ctx.stroke();
     }
 
-    // Dot indicator (Glowing Cyan if selected, Green for local user, Cyan for remote peers)
-    if (isSelected) {
+    // Dot indicator (Muted gray when Offline, Glowing Cyan if selected, Green for local user, Cyan for remote peers)
+    if (isOffline) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(bx + 8, by + badgeH / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (isSelected) {
       ctx.save();
       ctx.shadowColor = '#38bdf8';
       ctx.shadowBlur = 8;
@@ -4005,7 +4056,7 @@ class MapEngine {
       ctx.fill();
     }
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = isOffline ? '#cbd5e1' : '#ffffff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(name, bx + 16, by + badgeH / 2 + 0.5);

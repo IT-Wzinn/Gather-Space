@@ -1,23 +1,6 @@
 {
   "users": {},
-  "accounts": {
-    "local:user_mx76ij6j": {
-      "id": "loc_mx76ilbw_catjr",
-      "key": "local:user_mx76ij6j",
-      "provider": "local",
-      "username": "user_mx76ij6j",
-      "name": "user_mx76ij6j",
-      "email": "user_mx76ij6j@gatherspace.local",
-      "emailVerified": false,
-      "isDemo": false,
-      "avatarUrl": "",
-      "passwordHash": "3cf9f62c61cc0085ae2df728df26baeeb0b65a1a3089aa711c62f3aaddb95a419718ca9d9c9fe241a59c4590414642ef1efc8781c7cc680a959e909ad4fcf6aa",
-      "passwordSalt": "34a09c32ffe7d770d2c0d79fd14e38b2",
-      "createdAt": 1796279635580,
-      "lastLoginAt": 1796279635580,
-      "loginCount": 1
-    }
-  },
+  "accounts": {},
   "rooms": {},
   "chat_history": []
 }

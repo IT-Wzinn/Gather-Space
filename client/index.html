@@ -832,8 +832,8 @@
               <div class="cr-saved-rooms-card">
                 <div class="cr-saved-head">
                   <div>
-                    <strong>Saved Meeting Rooms</strong>
-                    <span>Persisted on server database</span>
+                    <strong>Room History &amp; Saved Rooms</strong>
+                    <span>Recently exited or created meeting rooms</span>
                   </div>
                   <span class="cr-saved-count" id="crSavedRoomsCount">6 rooms</span>
                 </div>
@@ -1119,8 +1119,8 @@
     <aside class="office-left-sidebar">
       <nav class="icon-dock">
         <div class="dock-top">
-          <div class="dock-item logo-dock-item" title="Gather Menu">
-            <div class="dock-logo-btn">
+          <div class="dock-item logo-dock-item" title="Tài khoản & Tùy chọn phòng">
+            <div class="dock-logo-btn" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-label="Mở menu tài khoản và phòng">
               <img src="assets/favicon.png" alt="Gather" class="dock-logo-img">
               <span class="dock-logo-badge"><svg width="6" height="4" viewBox="0 0 6 4" fill="none"><path d="M1 1L3 3L5 1" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg></span>
             </div>
@@ -1233,6 +1233,13 @@
         <div id="roomBannerToast" class="room-banner-toast hidden">
           <span class="room-banner-icon">📍</span>
           <span id="roomBannerText">Bạn đã bước vào Sảnh Lễ Tân</span>
+        </div>
+
+        <!-- Floating Offline / Away Banner Pill -->
+        <div id="offlineStatusPill" class="offline-status-pill hidden" role="status" aria-live="polite">
+          <span class="offline-pill-dot" aria-hidden="true"></span>
+          <span class="offline-pill-text">Bạn đang ở chế độ <strong>Offline (Tạm ẩn)</strong> — Nhân vật được làm mờ trên bản đồ</span>
+          <button type="button" id="backOnlineBtn" class="offline-pill-resume-btn">Quay lại Online</button>
         </div>
 
         <!-- Proximity 2-Person Video Call Bar (Gather Town Style) -->
@@ -1578,8 +1585,8 @@
     <aside class="chat-left-sidebar">
       <nav class="icon-dock">
         <div class="dock-top">
-          <div class="dock-item logo-dock-item" title="Gather Menu">
-            <div class="dock-logo-btn">
+          <div class="dock-item logo-dock-item" title="Tài khoản & Tùy chọn phòng">
+            <div class="dock-logo-btn" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-label="Mở menu tài khoản và phòng">
               <img src="assets/favicon.png" alt="Gather" class="dock-logo-img">
               <span class="dock-logo-badge"><svg width="6" height="4" viewBox="0 0 6 4" fill="none"><path d="M1 1L3 3L5 1" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg></span>
             </div>
@@ -1882,8 +1889,8 @@
     <aside class="calendar-left-sidebar">
       <nav class="icon-dock">
         <div class="dock-top">
-          <div class="dock-item logo-dock-item" title="Gather Menu">
-            <div class="dock-logo-btn">
+          <div class="dock-item logo-dock-item" title="Tài khoản & Tùy chọn phòng">
+            <div class="dock-logo-btn" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-label="Mở menu tài khoản và phòng">
               <img src="assets/favicon.png" alt="Gather" class="dock-logo-img">
               <span class="dock-logo-badge"><svg width="6" height="4" viewBox="0 0 6 4" fill="none"><path d="M1 1L3 3L5 1" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg></span>
             </div>
@@ -2072,8 +2079,8 @@
     <aside class="activity-left-sidebar">
       <nav class="icon-dock">
         <div class="dock-top">
-          <div class="dock-item logo-dock-item" title="Gather Menu">
-            <div class="dock-logo-btn">
+          <div class="dock-item logo-dock-item" title="Tài khoản & Tùy chọn phòng">
+            <div class="dock-logo-btn" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" aria-label="Mở menu tài khoản và phòng">
               <img src="assets/favicon.png" alt="Gather" class="dock-logo-img">
               <span class="dock-logo-badge"><svg width="6" height="4" viewBox="0 0 6 4" fill="none"><path d="M1 1L3 3L5 1" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg></span>
             </div>
@@ -2435,6 +2442,45 @@
         <button type="submit" id="oauthSubmitBtn" class="oauth-submit-btn">Tạo / Đăng nhập tài khoản</button>
       </form>
     </div>
+  </div>
+
+  <!-- Gather Avatar Dropdown Menu (Anchored to top-left .dock-logo-btn chevron) -->
+  <div id="gatherAvatarMenu" class="gather-avatar-menu hidden" role="menu" aria-label="Tùy chọn trạng thái và rời phòng">
+    <div class="gather-menu-header">
+      <div class="gather-menu-avatar" id="gatherMenuAvatar">Q</div>
+      <div class="gather-menu-meta">
+        <div class="gather-menu-name-row">
+          <strong id="gatherMenuUserName">Quốc Vinh</strong>
+          <span class="gather-menu-status-pill" id="gatherMenuStatusPill">Online</span>
+        </div>
+        <span class="gather-menu-room" id="gatherMenuRoomName">Phòng họp của QV</span>
+      </div>
+    </div>
+
+    <div class="gather-menu-divider"></div>
+
+    <button type="button" id="gatherMenuOfflineBtn" class="gather-menu-item" role="menuitem">
+      <span class="gather-menu-item-icon is-offline-icon" id="gatherMenuOfflineIcon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </span>
+      <span class="gather-menu-item-body">
+        <strong id="gatherMenuOfflineTitle">Tạm thoát Offline</strong>
+        <span id="gatherMenuOfflineDesc">Làm mờ nhân vật trong map, giữ chỗ để quay lại sau</span>
+      </span>
+      <span class="gather-menu-state-dot" id="gatherMenuOfflineDot" aria-hidden="true"></span>
+    </button>
+
+    <div class="gather-menu-divider"></div>
+
+    <button type="button" id="gatherMenuLeaveRoomBtn" class="gather-menu-item is-danger" role="menuitem">
+      <span class="gather-menu-item-icon is-leave-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </span>
+      <span class="gather-menu-item-body">
+        <strong>Thoát khỏi phòng</strong>
+        <span>Ra ngoài trang chọn phòng &amp; lưu vào lịch sử phòng</span>
+      </span>
+    </button>
   </div>
 
   <!-- Share Room Invite Link Modal (Opened from Sidebar Invite button) -->

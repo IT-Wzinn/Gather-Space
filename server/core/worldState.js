@@ -118,6 +118,7 @@ class WorldState {
       callLockedWith: null,
       lockedWithIds: [],
       isCameraOn: !!data.isCameraOn,
+      isOffline: !!data.isOffline,
       joinedAt: Date.now()
     };
     this.players.set(socketId, player);

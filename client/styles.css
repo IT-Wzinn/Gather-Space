@@ -6279,4 +6279,299 @@ html, body {
   color: #334155;
 }
 
+/* =========================================================
+   Gather Avatar Dropdown Menu, Offline Mode & Roster Status
+   ========================================================= */
+.dock-logo-btn {
+  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.2s ease;
+}
+
+.dock-logo-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+}
+
+.dock-logo-btn.is-menu-open .dock-logo-badge svg {
+  transform: rotate(180deg);
+}
+
+.dock-logo-badge svg {
+  transition: transform 0.18s ease;
+}
+
+.dock-logo-btn.is-offline {
+  opacity: 0.72;
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.55);
+}
+
+.dock-logo-btn.is-offline .dock-logo-badge {
+  background: #64748b;
+}
+
+.gather-avatar-menu {
+  position: fixed;
+  top: 14px;
+  left: 68px;
+  width: 296px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  padding: 10px;
+  z-index: 3200;
+  transform-origin: top left;
+  animation: gatherMenuPopIn 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.gather-avatar-menu.hidden {
+  display: none !important;
+}
+
+@keyframes gatherMenuPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.gather-menu-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 8px 10px;
+}
+
+.gather-menu-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.gather-menu-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gather-menu-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gather-menu-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gather-menu-name-row strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gather-menu-status-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.gather-menu-status-pill.is-offline {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.gather-menu-room {
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gather-menu-divider {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 5px 4px;
+}
+
+.gather-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 11px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+
+.gather-menu-item:hover {
+  background: #f8fafc;
+}
+
+.gather-menu-item:active {
+  transform: scale(0.99);
+}
+
+.gather-menu-item-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.gather-menu-item-icon.is-online-active {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.gather-menu-item.is-danger .gather-menu-item-icon {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.gather-menu-item.is-danger:hover {
+  background: #fef2f2;
+}
+
+.gather-menu-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gather-menu-item-body strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.gather-menu-item.is-danger .gather-menu-item-body strong {
+  color: #b91c1c;
+}
+
+.gather-menu-item-body span {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+.gather-menu-state-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+}
+
+.gather-menu-state-dot.is-offline {
+  background: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.25);
+}
+
+/* Floating Offline Mode Pill over Office Map */
+.offline-status-pill {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(10px);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.offline-status-pill.hidden {
+  display: none !important;
+}
+
+.offline-pill-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+  box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
+.offline-pill-resume-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #22c55e;
+  color: #ffffff;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.offline-pill-resume-btn:hover {
+  background: #16a34a;
+  transform: translateY(-1px);
+}
+
+/* Muted Roster Styling for Offline Players */
+.online-user-item.is-offline-user {
+  opacity: 0.68;
+}
+
+.online-user-item.is-offline-user .user-avatar-badge.has-signal-pulse .sidebar-avatar-wave {
+  display: none;
+}
+
+.online-dot.offline-dot {
+  background: #94a3b8 !important;
+  box-shadow: none !important;
+}
+
+
 

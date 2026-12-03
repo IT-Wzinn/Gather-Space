@@ -235,8 +235,42 @@ class Database {
       maxParticipants,
       custom: true,
       createdAt: (existing && existing.createdAt) || Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      lastVisitedAt: Number(payload.lastVisitedAt) || (existing && existing.lastVisitedAt) || Date.now()
     };
+  }
+
+  recordRoomVisit(payload = {}) {
+    if (!this.data.rooms) this.data.rooms = {};
+    const rawSlug = this._slugifyRoom(payload.slug || payload.id || payload.name || '');
+    const slug = rawSlug || 'gather-office';
+    const existing = this.data.rooms[slug];
+    if (existing) {
+      existing.lastVisitedAt = Date.now();
+      existing.updatedAt = Date.now();
+      if (payload.name && String(payload.name).trim()) {
+        existing.name = String(payload.name).trim().slice(0, 64);
+      }
+      if (payload.leftAction) {
+        existing.lastLeftAt = Date.now();
+      }
+      this.saveData();
+      return this._sanitizeRoomPublic(existing);
+    }
+
+    const displayName = String(payload.name || '').trim().slice(0, 64) || 'Gather Space Office';
+    const record = this._buildRoomRecord(slug, {
+      ...payload,
+      name: displayName,
+      preset: payload.preset || 'reception',
+      lastVisitedAt: Date.now()
+    }, null);
+    if (payload.leftAction) {
+      record.lastLeftAt = Date.now();
+    }
+    this.data.rooms[slug] = record;
+    this.saveData();
+    return this._sanitizeRoomPublic(record);
   }
 
   createRoom(payload = {}) {

@@ -1460,8 +1460,10 @@
         .then((data) => {
           const rooms = Array.isArray(data?.rooms) ? data.rooms : [];
           const sorted = [...rooms].sort((a, b) => {
-            if (Boolean(b.custom) !== Boolean(a.custom)) return b.custom ? 1 : -1;
-            return (b.createdAt || 0) - (a.createdAt || 0);
+            const ta = Math.max(a.lastVisitedAt || 0, a.createdAt || 0);
+            const tb = Math.max(b.lastVisitedAt || 0, b.createdAt || 0);
+            if (tb !== ta) return tb - ta;
+            return Boolean(b.custom) === Boolean(a.custom) ? 0 : (b.custom ? 1 : -1);
           });
           if (savedCountEl) {
             savedCountEl.textContent = `${sorted.length} ${sorted.length === 1 ? 'room' : 'rooms'}`;
@@ -1487,17 +1489,43 @@
             info.className = 'cr-saved-item-info';
             const strong = document.createElement('strong');
             strong.textContent = displayName;
+            if (rm.lastLeftAt) {
+              const badge = document.createElement('span');
+              badge.className = 'cr-saved-recent-pill';
+              badge.textContent = 'Recently left';
+              strong.appendChild(badge);
+            }
             const span = document.createElement('span');
             span.textContent = `${presetLabel}${capText}${lockText}`;
             info.append(strong, span);
 
+            const actions = document.createElement('div');
+            actions.className = 'cr-saved-item-actions';
+
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'gs-btn gs-btn-ghost cr-saved-copy-btn';
+            copyBtn.title = 'Copy room invite link';
+            copyBtn.textContent = 'Copy';
+            copyBtn.addEventListener('click', () => {
+              const url = `${window.location.origin}/?room=${encodeURIComponent(rm.slug || rm.id)}`;
+              if (typeof window.copyTextSafe === 'function') {
+                window.copyTextSafe(url);
+              } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).catch(() => {});
+              }
+              copyBtn.textContent = 'Copied!';
+              setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+            });
+
             const joinBtn = document.createElement('button');
             joinBtn.type = 'button';
             joinBtn.className = 'gs-btn gs-btn-ghost cr-saved-join-btn';
-            joinBtn.textContent = 'Join ->';
+            joinBtn.textContent = rm.lastLeftAt ? 'Rejoin ->' : 'Join ->';
             joinBtn.addEventListener('click', () => goToWorkspaceFlow({ ...rm, name: displayName, unlocked: false }));
 
-            row.append(info, joinBtn);
+            actions.append(copyBtn, joinBtn);
+            row.append(info, actions);
             savedListEl.appendChild(row);
           });
         })

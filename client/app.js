@@ -96,6 +96,19 @@ if (typeof io !== 'undefined') {
     updateOnlineRoster();
   });
 
+  socket.on('PLAYER_STATUS_UPDATED', (data) => {
+    if (!data || !data.id) return;
+    const isOffline = !!data.isOffline;
+    if (window.mapEngineInstance && typeof window.mapEngineInstance.updateRemotePlayer === 'function') {
+      window.mapEngineInstance.updateRemotePlayer({ id: data.id, isOffline });
+    }
+    const cached = (onlineRemotePlayers || []).find(p => p.id === data.id);
+    if (cached) {
+      cached.isOffline = isOffline;
+    }
+    updateOnlineRoster();
+  });
+
   // A remote player moved
   socket.on('PLAYER_MOVED', (data) => {
     if (window.mapEngineInstance) {
@@ -1952,18 +1965,10 @@ function setupNavigation() {
         return;
       }
 
-      if (confirm('Bạn có muốn rời không gian làm việc và quay lại màn hình sảnh?')) {
-        if (socket && socket.connected) {
-          socket.emit('PLAYER_LEAVE');
+      if (confirm('Bạn có muốn rời phòng và quay lại trang chọn phòng?')) {
+        if (typeof window.leaveWorkspaceToRoomSelector === 'function') {
+          window.leaveWorkspaceToRoomSelector();
         }
-        if (window.webrtcManager) {
-          window.webrtcManager.leaveMeetingRoom();
-        }
-        hideMeetingVideoGridUI();
-        if (window.mapEngineInstance) {
-          window.mapEngineInstance.setRemotePlayers([]);
-        }
-        switchView('prejoin');
       }
     });
   });
@@ -2230,10 +2235,15 @@ function updateOnlineRoster() {
     remotes = (onlineRemotePlayers || []).filter(rp => !rp.isNpc);
   }
 
-  // Total online = Local user + Remote users
-  const totalCount = 1 + remotes.length;
+  const localOffline = !!window.isLocalOffline;
+  const activeRemoteCount = remotes.filter(p => !p.isOffline).length;
+  const activeLocalCount = localOffline ? 0 : 1;
+  const offlineCount = (localOffline ? 1 : 0) + remotes.filter(p => !!p.isOffline).length;
+  const activeCount = activeLocalCount + activeRemoteCount;
   if (countLabel) {
-    countLabel.textContent = `Online (${totalCount})`;
+    countLabel.textContent = offlineCount > 0
+      ? `Online (${activeCount}) · Offline (${offlineCount})`
+      : `Online (${activeCount})`;
   }
 
   // Clear list
@@ -2246,18 +2256,19 @@ function updateOnlineRoster() {
     matchesCount++;
     const localFirstChar = localName.charAt(0).toUpperCase();
     const localItem = document.createElement('div');
-    localItem.className = 'online-user-item local-user-item';
+    localItem.className = `online-user-item local-user-item${localOffline ? ' is-offline-user' : ''}`;
     localItem.title = localEmail ? `${localName} (${localEmail})` : 'Vị trí của bạn (Bạn đang ở đây)';
     const emailTag = localEmail ? `<div class="user-meta-email" title="${escapeHtml(localEmail)}">${escapeHtml(localEmail)}</div>` : '';
+    const statusLabel = localOffline ? 'Offline • Tạm ẩn' : escapeHtml(localRoomName);
     localItem.innerHTML = `
-      <div class="user-avatar-badge has-signal-pulse">
+      <div class="user-avatar-badge ${localOffline ? '' : 'has-signal-pulse'}">
         ${renderRosterAvatarCircle(localFirstChar, localAvatarUrl, 'background: #a7f3d0; color: #065f46; border-color: #22c55e;')}
-        <span class="online-dot"></span>
-        <span class="sidebar-avatar-wave"></span>
+        <span class="online-dot${localOffline ? ' offline-dot' : ''}"></span>
+        ${localOffline ? '' : '<span class="sidebar-avatar-wave"></span>'}
       </div>
       <div class="user-meta">
         <div class="user-meta-name">${escapeHtml(localName)}</div>
-        <div class="user-meta-status">${escapeHtml(localRoomName)} <span style="color: #6366f1; font-weight: 600;">(Bạn)</span></div>
+        <div class="user-meta-status">${statusLabel} <span style="color: #6366f1; font-weight: 600;">(Bạn)</span></div>
         ${emailTag}
       </div>
     `;
@@ -2280,16 +2291,19 @@ function updateOnlineRoster() {
     matchesCount++;
     const firstChar = pName.charAt(0).toUpperCase();
     const c = getColorForString(p.id || pName);
-    const roomText = p.currentRoom ? (p.currentRoom.name || p.currentRoom) : 'Active';
+    const isRemoteOff = !!p.isOffline;
+    const roomText = isRemoteOff
+      ? 'Offline • Tạm ẩn'
+      : (p.currentRoom ? (p.currentRoom.name || p.currentRoom) : 'Active');
     const emailTag = pEmail ? `<div class="user-meta-email" title="${escapeHtml(pEmail)}">${escapeHtml(pEmail)}</div>` : '';
 
     const item = document.createElement('div');
-    item.className = 'online-user-item remote-user-item';
+    item.className = `online-user-item remote-user-item${isRemoteOff ? ' is-offline-user' : ''}`;
     item.title = pEmail ? `${pName} (${pEmail})` : `Nhấn để tương tác với ${escapeHtml(pName)}`;
     item.innerHTML = `
       <div class="user-avatar-badge">
         ${renderRosterAvatarCircle(firstChar, p.avatarUrl, `background: ${c.bg}; color: ${c.text}; border-color: ${c.border};`)}
-        <span class="online-dot"></span>
+        <span class="online-dot${isRemoteOff ? ' offline-dot' : ''}"></span>
       </div>
       <div class="user-meta">
         <div class="user-meta-name-row">
@@ -3791,6 +3805,9 @@ async function handleJoin() {
 
   setupNetworkMovementSync();
   setupSpatialRoomDetection();
+  if (typeof window.setOfflineMode === 'function') {
+    window.setOfflineMode(false, { skipEmit: true, silent: true });
+  }
   switchView('office');
   updateOnlineRoster();
 
@@ -4675,8 +4692,251 @@ window.copyTextSafe = copyTextSafe;
 window.getActiveRoomInviteUrl = getActiveRoomInviteUrl;
 window.setActiveWorkspaceRoom = setActiveWorkspaceRoom;
 
+window.isLocalOffline = false;
+
+function syncGatherAvatarMenuState() {
+  const isOff = !!window.isLocalOffline;
+  const userNameEl = document.getElementById('gatherMenuUserName');
+  const avatarEl = document.getElementById('gatherMenuAvatar');
+  const statusPill = document.getElementById('gatherMenuStatusPill');
+  const roomNameEl = document.getElementById('gatherMenuRoomName');
+  const offlineTitle = document.getElementById('gatherMenuOfflineTitle');
+  const offlineDesc = document.getElementById('gatherMenuOfflineDesc');
+  const offlineIcon = document.getElementById('gatherMenuOfflineIcon');
+  const offlineDot = document.getElementById('gatherMenuOfflineDot');
+  const offlinePill = document.getElementById('offlineStatusPill');
+
+  const displayName = (userNameInput && userNameInput.value.trim()) || 'Quốc Vinh';
+  if (userNameEl) userNameEl.textContent = displayName;
+  if (avatarEl) {
+    const avUrl = window.currentAuthUser && window.currentAuthUser.avatarUrl;
+    if (avUrl) {
+      avatarEl.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = avUrl;
+      img.alt = displayName;
+      img.referrerPolicy = 'no-referrer';
+      avatarEl.appendChild(img);
+    } else {
+      avatarEl.textContent = displayName.charAt(0).toUpperCase() || 'G';
+    }
+  }
+
+  const panelTitleEl = document.querySelector('#officeView .panel-room-title');
+  const activeRoomName = (window.currentCreatedRoom && window.currentCreatedRoom.name)
+    || (panelTitleEl && panelTitleEl.textContent.trim())
+    || 'Phòng họp của QV';
+  if (roomNameEl) roomNameEl.textContent = activeRoomName;
+
+  if (statusPill) {
+    statusPill.textContent = isOff ? 'Offline (Tạm ẩn)' : 'Online';
+    statusPill.classList.toggle('is-offline', isOff);
+  }
+  if (offlineTitle) {
+    offlineTitle.textContent = isOff ? 'Quay lại Online' : 'Tạm thoát Offline';
+  }
+  if (offlineDesc) {
+    offlineDesc.textContent = isOff
+      ? 'Hiển thị rõ nhân vật và kết nối lại trong phòng'
+      : 'Làm mờ nhân vật trong map, giữ chỗ để quay lại sau';
+  }
+  if (offlineIcon) {
+    offlineIcon.classList.toggle('is-online-active', isOff);
+  }
+  if (offlineDot) {
+    offlineDot.classList.toggle('is-offline', isOff);
+  }
+  if (offlinePill) {
+    offlinePill.classList.toggle('hidden', !isOff);
+  }
+
+  document.querySelectorAll('.dock-logo-btn').forEach((btn) => {
+    btn.classList.toggle('is-offline', isOff);
+  });
+}
+
+function setOfflineMode(nextOffline, options = {}) {
+  const isOff = !!nextOffline;
+  const changed = window.isLocalOffline !== isOff;
+  window.isLocalOffline = isOff;
+
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.setLocalOfflineState === 'function') {
+    window.mapEngineInstance.setLocalOfflineState(isOff);
+  }
+
+  if (isOff && typeof hideProximityVideoBar === 'function') {
+    hideProximityVideoBar(true);
+  }
+
+  if (!options.skipEmit && socket && socket.connected) {
+    socket.emit('PLAYER_STATUS_UPDATE', { isOffline: isOff });
+  }
+
+  syncGatherAvatarMenuState();
+  updateOnlineRoster();
+
+  if (changed && !options.silent && typeof showRoomBannerToast === 'function') {
+    showRoomBannerToast(
+      isOff
+        ? '🌙 Bạn đã tạm chuyển sang Offline (nhân vật được làm mờ trên map).'
+        : '🟢 Bạn đã quay lại Online!'
+    );
+  }
+}
+
+async function leaveWorkspaceToRoomSelector() {
+  const menu = document.getElementById('gatherAvatarMenu');
+  if (menu) menu.classList.add('hidden');
+  document.querySelectorAll('.dock-logo-btn').forEach((b) => {
+    b.classList.remove('is-menu-open');
+    b.setAttribute('aria-expanded', 'false');
+  });
+
+  const modal = document.getElementById('inviteShareModal');
+  if (modal) modal.classList.add('hidden');
+
+  const panelTitleEl = document.querySelector('#officeView .panel-room-title');
+  const active = window.currentCreatedRoom || {};
+  const fallbackName = (panelTitleEl && panelTitleEl.textContent.trim()) || 'Phòng họp của QV';
+  const roomName = (active.name || fallbackName).trim();
+  const roomSlug = active.slug || new URLSearchParams(window.location.search).get('room') || '';
+  const roomPreset = active.preset || 'reception';
+
+  try {
+    await fetch('/api/rooms/history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        slug: roomSlug || undefined,
+        name: roomName,
+        preset: roomPreset,
+        leftAction: true
+      })
+    });
+  } catch (_) {}
+
+  setOfflineMode(false, { skipEmit: true, silent: true });
+
+  if (socket && socket.connected) {
+    socket.emit('PLAYER_LEAVE');
+  }
+  if (window.webrtcManager && typeof window.webrtcManager.leaveMeetingRoom === 'function') {
+    window.webrtcManager.leaveMeetingRoom();
+  }
+  if (typeof hideProximityVideoBar === 'function') {
+    hideProximityVideoBar(true);
+  }
+  if (typeof hideMeetingVideoGridUI === 'function') {
+    hideMeetingVideoGridUI();
+  }
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.setRemotePlayers === 'function') {
+    window.mapEngineInstance.setRemotePlayers([]);
+  }
+
+  window.currentCreatedRoom = null;
+  try {
+    window.history.replaceState(null, '', window.location.pathname);
+  } catch (_) {}
+
+  switchView('createRoom');
+}
+
+function setupGatherAvatarDropdown() {
+  const menu = document.getElementById('gatherAvatarMenu');
+  const offlineBtn = document.getElementById('gatherMenuOfflineBtn');
+  const leaveRoomBtn = document.getElementById('gatherMenuLeaveRoomBtn');
+  const backOnlineBtn = document.getElementById('backOnlineBtn');
+  if (!menu) return;
+
+  let currentAnchorBtn = null;
+
+  const closeMenu = () => {
+    menu.classList.add('hidden');
+    document.querySelectorAll('.dock-logo-btn').forEach((btn) => {
+      btn.classList.remove('is-menu-open');
+      btn.setAttribute('aria-expanded', 'false');
+    });
+    currentAnchorBtn = null;
+  };
+
+  const openMenu = (anchorBtn) => {
+    syncGatherAvatarMenuState();
+    const rect = anchorBtn.getBoundingClientRect();
+    const topPos = Math.max(10, Math.min(window.innerHeight - 230, rect.top));
+    const leftPos = Math.min(window.innerWidth - 310, rect.right + 10);
+    menu.style.top = `${topPos}px`;
+    menu.style.left = `${leftPos}px`;
+    menu.classList.remove('hidden');
+
+    document.querySelectorAll('.dock-logo-btn').forEach((btn) => {
+      const isActive = btn === anchorBtn;
+      btn.classList.toggle('is-menu-open', isActive);
+      btn.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+    });
+    currentAnchorBtn = anchorBtn;
+  };
+
+  document.querySelectorAll('.dock-logo-btn').forEach((btn) => {
+    const toggle = (e) => {
+      e.stopPropagation();
+      if (!menu.classList.contains('hidden') && currentAnchorBtn === btn) {
+        closeMenu();
+      } else {
+        openMenu(btn);
+      }
+    };
+    btn.addEventListener('click', toggle);
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggle(e);
+      }
+    });
+  });
+
+  if (offlineBtn) {
+    offlineBtn.addEventListener('click', () => {
+      setOfflineMode(!window.isLocalOffline);
+      closeMenu();
+    });
+  }
+
+  if (backOnlineBtn) {
+    backOnlineBtn.addEventListener('click', () => {
+      setOfflineMode(false);
+    });
+  }
+
+  if (leaveRoomBtn) {
+    leaveRoomBtn.addEventListener('click', () => {
+      leaveWorkspaceToRoomSelector();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (menu.classList.contains('hidden')) return;
+    if (menu.contains(e.target)) return;
+    if (e.target && e.target.closest && e.target.closest('.dock-logo-btn')) return;
+    closeMenu();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.classList.contains('hidden')) {
+      closeMenu();
+    }
+  });
+}
+
+window.setOfflineMode = setOfflineMode;
+window.leaveWorkspaceToRoomSelector = leaveWorkspaceToRoomSelector;
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', setupWorkspaceInviteUI);
+  document.addEventListener('DOMContentLoaded', () => {
+    setupWorkspaceInviteUI();
+    setupGatherAvatarDropdown();
+  });
 } else {
   setupWorkspaceInviteUI();
+  setupGatherAvatarDropdown();
 }

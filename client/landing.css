@@ -2954,10 +2954,38 @@
   color: var(--gs-ink-muted);
 }
 
+.cr-saved-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cr-saved-copy-btn {
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .cr-saved-join-btn {
   padding: 6px 11px;
   border-radius: 8px;
   font-size: 12px;
+}
+
+.cr-saved-recent-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: color-mix(in oklch, var(--gs-accent) 14%, transparent);
+  color: var(--gs-accent);
+  vertical-align: middle;
 }
 
 .cr-saved-empty {
