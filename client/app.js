@@ -1229,6 +1229,7 @@ let mediaStream = null;
 let activeDropdown = null;
 
 // DOM Elements - Screens
+const landingView = document.getElementById('landingView');
 const prejoinView = document.getElementById('prejoinView');
 const officeView = document.getElementById('officeView');
 const chatView = document.getElementById('chatView');
@@ -2038,16 +2039,26 @@ function setupPanelCollapse() {
 
 function switchView(viewName) {
   // Hide all screens
+  if (landingView) landingView.classList.add('hidden');
   if (prejoinView) prejoinView.classList.add('hidden');
   if (officeView) officeView.classList.add('hidden');
   if (chatView) chatView.classList.add('hidden');
   if (calendarView) calendarView.classList.add('hidden');
   if (activityView) activityView.classList.add('hidden');
 
+  if (window.landingOfficeSim) {
+    window.landingOfficeSim.setVisible(viewName === 'landing');
+  }
+  if (window.landingOfficeSim3D) {
+    window.landingOfficeSim3D.setVisible(viewName === 'landing');
+  }
+
   const currentName = userNameInput ? (userNameInput.value.trim() || 'Lữ Quốc Vinh') : 'Lữ Quốc Vinh';
   updateUserNames(currentName);
 
-  if (viewName === 'office') {
+  if (viewName === 'landing') {
+    if (landingView) landingView.classList.remove('hidden');
+  } else if (viewName === 'office') {
     if (officeView) officeView.classList.remove('hidden');
     if (window.mapEngineInstance) {
       window.mapEngineInstance.resizeCanvas();
@@ -2069,6 +2080,8 @@ function switchView(viewName) {
     window.syncLobbyMusicState();
   }
 }
+
+window.switchView = switchView;
 
 function updateUserNames(name) {
   userDisplayNames.forEach(el => {
@@ -2488,6 +2501,7 @@ function setProfileChatExpanded(expanded) {
     window.syncLobbyMusicState();
   }
 }
+
 window.setProfileChatExpanded = setProfileChatExpanded;
 
 function formatProfileLocalTime() {
@@ -3001,6 +3015,9 @@ function applyAuthUser(user) {
       }
     });
     if (verifiedBadge) verifiedBadge.classList.add('hidden');
+    if (typeof window.onLandingAuthChanged === 'function') {
+      window.onLandingAuthChanged(null);
+    }
     return;
   }
 
@@ -3044,6 +3061,9 @@ function applyAuthUser(user) {
 
   if (typeof updateUserEmailAndRoster === 'function') {
     updateUserEmailAndRoster();
+  }
+  if (typeof window.onLandingAuthChanged === 'function') {
+    window.onLandingAuthChanged(user);
   }
 }
 
@@ -3150,6 +3170,8 @@ function setupAuthUI() {
     }
     openModal();
   };
+
+  window.startGoogleLogin = startGoogleLogin;
 
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;

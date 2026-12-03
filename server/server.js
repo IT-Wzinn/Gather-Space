@@ -35,8 +35,9 @@ const io = new Server(server, {
 app.use(cors());
 app.use(express.json());
 
-// Serve static frontend files from client directory
+// Serve static frontend files from client directory and local Three.js vendor bundle
 const CLIENT_DIR = path.join(__dirname, '../client');
+app.use('/vendor/three', express.static(path.join(__dirname, '../node_modules/three')));
 app.use(express.static(CLIENT_DIR));
 
 // Basic API route for health check
