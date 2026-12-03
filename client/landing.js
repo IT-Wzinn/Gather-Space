@@ -807,22 +807,17 @@
   }
 
   function wireActions() {
-    ['gsNavCreateBtn', 'gsFooterCreateBtn'].forEach((id) => {
+    ['gsNavCreateBtn', 'gsFooterCreateBtn', 'gsNavEnterSpaceBtn'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('click', () => goToCreateRoomFlow());
     });
-
-    const enterSpaceBtn = document.getElementById('gsNavEnterSpaceBtn');
-    if (enterSpaceBtn) {
-      enterSpaceBtn.addEventListener('click', () => goToWorkspaceFlow());
-    }
 
     ['gsNavLoginBtn', 'gsFooterGoogleBtn'].forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('click', () => {
         if (window.currentAuthUser) {
-          goToWorkspaceFlow();
+          goToCreateRoomFlow();
           return;
         }
         window.__gsPendingEnterAfterAuth = true;
@@ -850,6 +845,11 @@
           window.switchView('landing');
         }
       });
+    }
+
+    const prejoinCreateBtn = document.getElementById('btnPrejoinCreateRoom');
+    if (prejoinCreateBtn) {
+      prejoinCreateBtn.addEventListener('click', () => goToCreateRoomFlow());
     }
   }
 
@@ -1708,7 +1708,7 @@
         window.__gsPendingEnterAfterAuth = false;
         const landing = document.getElementById('landingView');
         if (landing && !landing.classList.contains('hidden')) {
-          setTimeout(() => goToWorkspaceFlow(), 350);
+          setTimeout(() => goToCreateRoomFlow(), 350);
         }
       }
     };
