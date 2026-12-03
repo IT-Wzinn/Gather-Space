@@ -54,9 +54,10 @@ app.get('/api/health', (req, res) => {
 // REST API routes for persistent data (Phase 5)
 app.get('/api/chat-history', (req, res) => {
   const limit = parseInt(req.query.limit) || 50;
+  const spaceId = String(req.query.spaceId || 'default-office').trim() || 'default-office';
   res.json({
     status: 'ok',
-    messages: db.getRecentChatMessages(limit)
+    messages: db.getRecentChatMessages(limit, spaceId)
   });
 });
 
@@ -81,11 +82,37 @@ app.post('/api/rooms', (req, res) => {
   if (!name) {
     return res.status(400).json({ status: 'error', message: 'Room name is required.' });
   }
-  if (body.privacy === 'locked' && !String(body.passcode || '').trim()) {
+  if (body.privacy === 'locked' && !String(body.passcode || '').trim() && !body.existingSlug) {
     return res.status(400).json({ status: 'error', message: 'Passcode is required for a locked room.' });
   }
   const room = db.createRoom(body);
   return res.status(201).json({ status: 'ok', room });
+});
+
+app.put('/api/rooms/:slug', (req, res) => {
+  const body = req.body || {};
+  const updated = db.updateRoom(req.params.slug, body);
+  if (!updated) {
+    return res.status(404).json({ status: 'error', message: 'Meeting room not found.' });
+  }
+  return res.json({ status: 'ok', room: updated });
+});
+
+app.post('/api/rooms/:slug/verify', (req, res) => {
+  const passcode = String((req.body && req.body.passcode) || '');
+  const result = db.verifyRoomPasscode(req.params.slug, passcode);
+  if (!result.found) {
+    return res.status(404).json({ status: 'error', message: 'Meeting room not found.' });
+  }
+  if (!result.valid) {
+    return res.status(403).json({ status: 'error', valid: false, message: 'Incorrect passcode.' });
+  }
+  return res.json({ status: 'ok', valid: true, room: db.getRoom(req.params.slug) });
+});
+
+app.delete('/api/rooms', (_req, res) => {
+  db.clearAllRoomHistory();
+  return res.json({ status: 'ok', rooms: [] });
 });
 
 // Google OAuth 2.0 & GIS Token & Signed Session Auth routes
@@ -110,28 +137,40 @@ io.on('connection', (socket) => {
     const authUser = typeof registerAuthRoutes.getSessionFromCookieHeader === 'function'
       ? registerAuthRoutes.getSessionFromCookieHeader(socket.handshake.headers && socket.handshake.headers.cookie)
       : null;
+    const prevPlayer = worldState.getPlayer(socket.id);
+    if (prevPlayer && prevPlayer.spaceId) {
+      socket.leave(`space_${prevPlayer.spaceId}`);
+    }
+    const spaceId = String(userData.spaceId || 'default-office').trim() || 'default-office';
+    const savedRoomMeta = db.getRoom(spaceId);
+    const roomPreset = String(userData.roomPreset || (savedRoomMeta && savedRoomMeta.preset) || 'reception').trim();
     const mergedUserData = {
       ...userData,
+      spaceId,
+      roomPreset,
       email: (authUser && authUser.email) || userData.email || '',
       avatarUrl: (authUser && authUser.avatarUrl) || userData.avatarUrl || ''
     };
     const player = worldState.addPlayer(socket.id, mergedUserData);
+    socket.join(`space_${player.spaceId}`);
     db.saveUser(mergedUserData); // Lưu thông tin người dùng vào Database
-    console.log(`[Network] Player joined: "${player.name}" (${socket.id}) at (${player.x}, ${player.y})`);
+    console.log(`[Network] Player joined: "${player.name}" (${socket.id}) in space "${player.spaceId}" (${player.roomPreset}) at (${player.x}, ${player.y})`);
 
     // Gửi vị trí spawn riêng biệt (không đè lên người khác) về cho chính Client này
     socket.emit('SPAWN_POSITION', {
       x: player.x,
       y: player.y,
-      direction: player.direction
+      direction: player.direction,
+      spaceId: player.spaceId,
+      roomPreset: player.roomPreset
     });
 
-    // Gửi danh sách tất cả những người chơi hiện tại cho chính Client mới này
-    const otherPlayers = worldState.getOtherPlayers(socket.id);
+    // Gửi danh sách tất cả những người chơi hiện tại TRONG CÙNG PHÒNG cho chính Client mới này
+    const otherPlayers = worldState.getOtherPlayers(socket.id, player.spaceId);
     socket.emit('CURRENT_PLAYERS', otherPlayers);
 
-    // Phát tán thông báo người chơi mới cho toàn bộ các Client khác
-    socket.broadcast.emit('PLAYER_JOINED', player);
+    // Phát tán thông báo người chơi mới cho các Client khác trong cùng spaceId
+    socket.to(`space_${player.spaceId}`).emit('PLAYER_JOINED', player);
   });
 
   socket.on('PLAYER_PROFILE_UPDATE', (profile = {}) => {
@@ -143,7 +182,7 @@ io.on('connection', (socket) => {
     if (typeof profile.avatarUrl === 'string') {
       player.avatarUrl = profile.avatarUrl.trim().slice(0, 500);
     }
-    socket.broadcast.emit('PLAYER_PROFILE_UPDATED', {
+    socket.to(`space_${player.spaceId || 'default-office'}`).emit('PLAYER_PROFILE_UPDATED', {
       id: socket.id,
       email: player.email,
       avatarUrl: player.avatarUrl
@@ -170,14 +209,16 @@ io.on('connection', (socket) => {
     }
     const removed = worldState.removePlayer(socket.id);
     if (removed) {
+      const spaceId = removed.spaceId || 'default-office';
+      socket.leave(`space_${spaceId}`);
       console.log(`[Network] Player explicitly left: "${removed.name}" (${socket.id})`);
       if (removed.currentRoom) {
-        socket.to(`room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
+        socket.to(`space_${spaceId}_room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
           peerId: socket.id,
           roomId: removed.currentRoom
         });
       }
-      socket.broadcast.emit('PLAYER_LEFT', { playerId: socket.id });
+      socket.to(`space_${spaceId}`).emit('PLAYER_LEFT', { playerId: socket.id });
     }
   });
 
@@ -189,14 +230,15 @@ io.on('connection', (socket) => {
     }
     const removed = worldState.removePlayer(socket.id);
     if (removed) {
+      const spaceId = removed.spaceId || 'default-office';
       console.log(`[Network] Cleaned up player "${removed.name}" from World State on disconnect`);
       if (removed.currentRoom) {
-        socket.to(`room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
+        socket.to(`space_${spaceId}_room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
           peerId: socket.id,
           roomId: removed.currentRoom
         });
       }
-      socket.broadcast.emit('PLAYER_LEFT', { playerId: socket.id });
+      socket.to(`space_${spaceId}`).emit('PLAYER_LEFT', { playerId: socket.id });
     }
   });
 });

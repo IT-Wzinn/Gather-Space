@@ -32,6 +32,11 @@ if (typeof io !== 'undefined') {
     };
     if (window.mapEngineInstance && typeof window.mapEngineInstance.setPlayerPosition === 'function') {
       window.mapEngineInstance.setPlayerPosition(x, y, direction);
+      if (window.mapEngineInstance.camera && typeof window.mapEngineInstance.clampCamera === 'function') {
+        window.mapEngineInstance.camera.x = x;
+        window.mapEngineInstance.camera.y = y;
+        window.mapEngineInstance.clampCamera();
+      }
     }
   });
 
@@ -3667,7 +3672,7 @@ function setupCharacterSelection() {
 }
 
 // Handle Join
-function handleJoin() {
+async function handleJoin() {
   const name = userNameInput ? userNameInput.value.trim() : '';
   if (!name) {
     const errEl = document.getElementById('userNameError');
@@ -3681,6 +3686,46 @@ function handleJoin() {
       }
     }
     return;
+  }
+
+  // If joining a locked custom room via invite link, verify passcode cleanly against backend
+  const activeRoom = window.currentCreatedRoom;
+  if (activeRoom && activeRoom.slug && activeRoom.hasPasscode && !activeRoom.unlocked) {
+    const passInput = document.getElementById('prejoinPasscodeInput');
+    const passErr = document.getElementById('prejoinPasscodeError');
+    const passcode = passInput ? passInput.value : '';
+    if (!passcode.trim()) {
+      if (passErr) {
+        passErr.textContent = 'Please enter the room passcode.';
+        passErr.classList.remove('hidden');
+      }
+      if (passInput) passInput.focus();
+      return;
+    }
+    try {
+      const verifyRes = await fetch(`/api/rooms/${encodeURIComponent(activeRoom.slug)}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode })
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok || !verifyData.valid) {
+        if (passErr) {
+          passErr.textContent = (verifyData && verifyData.message) || 'Incorrect room passcode!';
+          passErr.classList.remove('hidden');
+        }
+        if (passInput) passInput.focus();
+        return;
+      }
+      if (passErr) passErr.classList.add('hidden');
+      activeRoom.unlocked = true;
+    } catch {
+      if (passErr) {
+        passErr.textContent = 'Network error verifying passcode.';
+        passErr.classList.remove('hidden');
+      }
+      return;
+    }
   }
 
   try {
@@ -3709,6 +3754,9 @@ function handleJoin() {
     }
   }
 
+  const activeSpaceId = (activeRoom && activeRoom.slug) || new URLSearchParams(window.location.search).get('room') || 'default-office';
+  const activePreset = (activeRoom && activeRoom.preset) || 'reception';
+
   // Network: Emit PLAYER_JOIN to Server (TCP via WebSocket)
   if (socket && socket.connected) {
     const spawnX = window.mapEngineInstance ? window.mapEngineInstance.player.x : 1952;
@@ -3717,6 +3765,8 @@ function handleJoin() {
 
     socket.emit('PLAYER_JOIN', {
       name: name,
+      spaceId: activeSpaceId,
+      roomPreset: activePreset,
       email: (window.currentAuthUser && window.currentAuthUser.email) || '',
       avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
       characterId: selectedCharacter ? selectedCharacter.id : 'char_1',
@@ -4488,4 +4538,145 @@ function escapeHtml(string) {
     "'": '&#39;'
   };
   return String(string).replace(/[&<>"']/g, s => entityMap[s]);
+}
+
+function copyTextSafe(text) {
+  if (!text) return Promise.resolve(false);
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function getActiveRoomInviteUrl() {
+  const slug = (window.currentCreatedRoom && window.currentCreatedRoom.slug)
+    || new URLSearchParams(window.location.search).get('room')
+    || '';
+  const cleanSlug = String(slug).trim();
+  return cleanSlug
+    ? `${window.location.origin}/?room=${encodeURIComponent(cleanSlug)}`
+    : `${window.location.origin}/`;
+}
+
+function setActiveWorkspaceRoom(roomOrName) {
+  const roomObj = typeof roomOrName === 'string'
+    ? { name: roomOrName.trim(), slug: (window.currentCreatedRoom && window.currentCreatedRoom.slug) || '' }
+    : (roomOrName || {});
+
+  if (roomObj.slug) {
+    window.currentCreatedRoom = {
+      ...(window.currentCreatedRoom && window.currentCreatedRoom.slug === roomObj.slug ? window.currentCreatedRoom : {}),
+      ...roomObj
+    };
+    try {
+      const nextUrl = `${window.location.pathname}?room=${encodeURIComponent(roomObj.slug)}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch (_) {}
+  }
+
+  const displayName = (roomObj.name || '').trim();
+  if (displayName) {
+    const prejoinTitle = document.querySelector('#prejoinView .room-title');
+    const welcomeEl = document.querySelector('#prejoinView .welcome-heading');
+    if (prejoinTitle) prejoinTitle.textContent = displayName;
+    if (welcomeEl) welcomeEl.textContent = `Welcome to ${displayName}`;
+    document.querySelectorAll('.panel-room-title').forEach((el) => {
+      el.textContent = displayName;
+    });
+  }
+
+  const passBox = document.getElementById('prejoinPasscodeBox');
+  const passInput = document.getElementById('prejoinPasscodeInput');
+  const passErr = document.getElementById('prejoinPasscodeError');
+  const needsPasscode = !!(roomObj.hasPasscode && !roomObj.unlocked);
+  if (passBox) passBox.classList.toggle('hidden', !needsPasscode);
+  if (passInput) passInput.value = '';
+  if (passErr) passErr.classList.add('hidden');
+}
+
+function setupWorkspaceInviteUI() {
+  const modal = document.getElementById('inviteShareModal');
+  const overlay = document.getElementById('inviteModalOverlay');
+  const closeBtn = document.getElementById('inviteModalCloseBtn');
+  const urlInput = document.getElementById('inviteShareUrlInput');
+  const copyModalBtn = document.getElementById('inviteModalCopyBtn');
+  const copiedBanner = document.getElementById('inviteModalCopiedMsg');
+  const roomNameEl = document.getElementById('inviteModalRoomName');
+  const privacyBadge = document.getElementById('inviteRoomPrivacyBadge');
+
+  const closeModal = () => {
+    if (modal) modal.classList.add('hidden');
+  };
+
+  const openModal = () => {
+    if (!modal) return;
+    const active = window.currentCreatedRoom || {};
+    if (urlInput) urlInput.value = getActiveRoomInviteUrl();
+    if (roomNameEl) roomNameEl.textContent = active.name || 'Gather Space Office';
+    if (privacyBadge) privacyBadge.textContent = active.hasPasscode || active.privacy === 'locked' ? 'Locked / Passcode' : 'Public Space';
+    if (copiedBanner) copiedBanner.classList.add('hidden');
+    modal.classList.remove('hidden');
+    if (urlInput) {
+      urlInput.focus();
+      urlInput.select();
+    }
+  };
+
+  document.querySelectorAll('.invite-main-btn').forEach((btn) => {
+    btn.addEventListener('click', openModal);
+  });
+
+  document.querySelectorAll('.invite-link-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const url = getActiveRoomInviteUrl();
+      copyTextSafe(url);
+      if (typeof showRoomBannerToast === 'function') {
+        showRoomBannerToast(`Invite link copied: ${url}`);
+      }
+      btn.setAttribute('data-copied', 'true');
+      setTimeout(() => btn.removeAttribute('data-copied'), 1600);
+    });
+  });
+
+  if (copyModalBtn) {
+    copyModalBtn.addEventListener('click', () => {
+      const url = (urlInput && urlInput.value) || getActiveRoomInviteUrl();
+      copyTextSafe(url);
+      if (copiedBanner) copiedBanner.classList.remove('hidden');
+      if (typeof showRoomBannerToast === 'function') {
+        showRoomBannerToast(`Invite link copied: ${url}`);
+      }
+    });
+  }
+
+  [overlay, closeBtn].forEach((el) => {
+    if (el) el.addEventListener('click', closeModal);
+  });
+}
+
+window.copyTextSafe = copyTextSafe;
+window.getActiveRoomInviteUrl = getActiveRoomInviteUrl;
+window.setActiveWorkspaceRoom = setActiveWorkspaceRoom;
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', setupWorkspaceInviteUI);
+} else {
+  setupWorkspaceInviteUI();
 }

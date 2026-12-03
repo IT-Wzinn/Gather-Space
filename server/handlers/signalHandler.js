@@ -99,7 +99,8 @@ function releasePeerFromLockedGroup(io, worldState, leavingId, onlyPartnerId = n
   }
 
   if (changedMembers.size > 0) {
-    io.emit('PLAYER_LOCK_STATE_CHANGED', {
+    const spaceId = (leaver && leaver.spaceId) || 'default-office';
+    io.to(`space_${spaceId}`).emit('PLAYER_LOCK_STATE_CHANGED', {
       memberIds: Array.from(changedMembers),
       userId1: leavingId,
       userId2: onlyPartnerId || relatedIds.find(x => x !== leavingId) || null,
@@ -243,7 +244,8 @@ function registerSignalHandlers(io, socket, worldState) {
       });
     });
 
-    io.emit('PLAYER_LOCK_STATE_CHANGED', {
+    const lockSpace = (sender && sender.spaceId) || 'default-office';
+    io.to(`space_${lockSpace}`).emit('PLAYER_LOCK_STATE_CHANGED', {
       memberIds: groupIds,
       userId1: socket.id,
       userId2: groupIds.find(id => id !== socket.id) || null,
@@ -290,10 +292,11 @@ function registerSignalHandlers(io, socket, worldState) {
   socket.on('CAMERA_STATE', (payload) => {
     const isCameraOn = !!(payload && payload.isCameraOn);
     const user = worldState ? worldState.getPlayer(socket.id) : null;
+    const spaceId = (user && user.spaceId) || 'default-office';
     if (user) {
       user.isCameraOn = isCameraOn;
     }
-    socket.broadcast.emit('CAMERA_STATE', {
+    socket.to(`space_${spaceId}`).emit('CAMERA_STATE', {
       senderPeerId: socket.id,
       isCameraOn
     });

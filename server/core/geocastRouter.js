@@ -26,11 +26,16 @@ function getNearbySockets(senderSocketId, radius = 250, worldState) {
 
   const nearbyRecipients = [];
   const allPlayers = worldState.getAllPlayers();
+  const senderSpace = sender.spaceId || 'default-office';
 
   for (const player of allPlayers) {
     if (player.id === senderSocketId) {
       // Luôn gửi lại cho chính người gửi
       nearbyRecipients.push({ socketId: player.id, distance: 0 });
+      continue;
+    }
+
+    if (!player.isNpc && (player.spaceId || 'default-office') !== senderSpace) {
       continue;
     }
 

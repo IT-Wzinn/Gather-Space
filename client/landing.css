@@ -2960,6 +2960,51 @@
   font-size: 12px;
 }
 
+.cr-saved-empty {
+  padding: 16px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--gs-border-strong);
+  text-align: center;
+  font-size: 13px;
+  color: var(--gs-ink-muted);
+}
+
+.invite-url-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.invite-url-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px !important;
+  font-weight: 600;
+}
+
+.invite-modal-copy-btn {
+  width: auto !important;
+  white-space: nowrap;
+  padding: 10px 16px !important;
+  margin-top: 0 !important;
+}
+
+.invite-copied-banner {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.invite-copied-banner.hidden {
+  display: none;
+}
+
 /* ==========================================================================
    SIGN UP VIEW (#signUpView)
    ========================================================================== */

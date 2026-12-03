@@ -11,12 +11,13 @@ function registerRoomHandlers(io, socket, worldState) {
     if (!payload || !payload.roomId) return;
 
     const roomId = payload.roomId;
-    const roomChannel = `room_${roomId}`;
     const player = worldState.getPlayer(socket.id);
+    const spaceId = (player && player.spaceId) || 'default-office';
+    const roomChannel = `space_${spaceId}_room_${roomId}`;
 
     // Rời phòng cũ nếu đang ở phòng khác
     if (player && player.currentRoom && player.currentRoom !== roomId) {
-      const oldChannel = `room_${player.currentRoom}`;
+      const oldChannel = `space_${spaceId}_room_${player.currentRoom}`;
       socket.leave(oldChannel);
       socket.to(oldChannel).emit('ROOM_PEER_LEFT', {
         peerId: socket.id,
@@ -32,9 +33,9 @@ function registerRoomHandlers(io, socket, worldState) {
 
     console.log(`[Network:Room] 🚪 "${player ? player.name : socket.id}" joined ${roomChannel} ("${payload.roomName || roomId}")`);
 
-    // Lấy danh sách các peer (người thật) đang có mặt trong phòng này và không bị khóa cuộc gọi
+    // Lấy danh sách các peer (người thật) đang có mặt trong phòng này TRONG CÙNG SPACE và không bị khóa cuộc gọi
     const roomHumanPeers = worldState.getAllPlayers().filter(
-      p => p.currentRoom === roomId && p.id !== socket.id && !p.isNpc
+      p => p.currentRoom === roomId && (p.spaceId || 'default-office') === spaceId && p.id !== socket.id && !p.isNpc
     );
     const isBlocked = typeof signalHandler.isPairBlockedByLock === 'function'
       ? signalHandler.isPairBlockedByLock
@@ -72,8 +73,9 @@ function registerRoomHandlers(io, socket, worldState) {
     if (!payload || !payload.roomId) return;
 
     const roomId = payload.roomId;
-    const roomChannel = `room_${roomId}`;
     const player = worldState.getPlayer(socket.id);
+    const spaceId = (player && player.spaceId) || 'default-office';
+    const roomChannel = `space_${spaceId}_room_${roomId}`;
 
     socket.leave(roomChannel);
     if (player && player.currentRoom === roomId) {

@@ -770,13 +770,21 @@
     }
   }
 
-  function goToWorkspaceFlow(roomCode = '') {
-    const trimmed = (roomCode || '').trim();
-    if (trimmed) {
-      const roomTitleEl = document.querySelector('#prejoinView .room-title');
-      const welcomeEl = document.querySelector('#prejoinView .welcome-heading');
-      if (roomTitleEl) roomTitleEl.textContent = trimmed;
-      if (welcomeEl) welcomeEl.textContent = `Welcome to ${trimmed}`;
+  function goToWorkspaceFlow(roomOrCode = '') {
+    if (typeof window.setActiveWorkspaceRoom === 'function') {
+      if (roomOrCode && typeof roomOrCode === 'object') {
+        window.setActiveWorkspaceRoom(roomOrCode);
+      } else if (String(roomOrCode || '').trim()) {
+        window.setActiveWorkspaceRoom(String(roomOrCode).trim());
+      }
+    } else if (roomOrCode) {
+      const nameVal = typeof roomOrCode === 'object' ? (roomOrCode.name || '') : String(roomOrCode).trim();
+      if (nameVal) {
+        const roomTitleEl = document.querySelector('#prejoinView .room-title');
+        const welcomeEl = document.querySelector('#prejoinView .welcome-heading');
+        if (roomTitleEl) roomTitleEl.textContent = nameVal;
+        if (welcomeEl) welcomeEl.textContent = `Welcome to ${nameVal}`;
+      }
     }
 
     if (typeof window.switchView === 'function') {
@@ -1337,6 +1345,7 @@
     const state = {
       name: 'Q4 Architecture Sync',
       slug: 'q4-architecture-sync',
+      createdSlug: null,
       slugManual: false,
       preset: 'boardroom',
       privacy: 'public',
@@ -1458,6 +1467,13 @@
             savedCountEl.textContent = `${sorted.length} ${sorted.length === 1 ? 'room' : 'rooms'}`;
           }
           savedListEl.innerHTML = '';
+          if (!sorted.length) {
+            const emptyEl = document.createElement('div');
+            emptyEl.className = 'cr-saved-empty';
+            emptyEl.textContent = 'No rooms created yet. Use the form on the left to create & share a room.';
+            savedListEl.appendChild(emptyEl);
+            return;
+          }
           sorted.forEach((rm) => {
             const row = document.createElement('div');
             row.className = 'cr-saved-item';
@@ -1479,13 +1495,64 @@
             joinBtn.type = 'button';
             joinBtn.className = 'gs-btn gs-btn-ghost cr-saved-join-btn';
             joinBtn.textContent = 'Join ->';
-            joinBtn.addEventListener('click', () => goToWorkspaceFlow(displayName));
+            joinBtn.addEventListener('click', () => goToWorkspaceFlow({ ...rm, name: displayName, unlocked: false }));
 
             row.append(info, joinBtn);
             savedListEl.appendChild(row);
           });
         })
         .catch(() => {});
+    };
+
+    const persistCurrentRoom = async () => {
+      const name = state.name.trim();
+      if (!name) {
+        showAlert('Please enter a room name before creating or copying its link.');
+        if (nameInput) nameInput.focus();
+        return null;
+      }
+      if (state.privacy === 'locked' && !state.passcode.trim() && !state.createdSlug) {
+        showAlert('Please enter a passcode for your locked room.');
+        if (passcodeInput) passcodeInput.focus();
+        return null;
+      }
+
+      showAlert('');
+      const desiredSlug = state.slug.trim() || slugify(name);
+      const payload = {
+        name,
+        slug: desiredSlug,
+        existingSlug: state.createdSlug || undefined,
+        preset: state.preset,
+        privacy: state.privacy,
+        passcode: state.passcode,
+        tools: state.tools,
+        maxParticipants: state.maxParticipants
+      };
+
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data || data.status !== 'ok') {
+        showAlert((data && data.message) || 'Failed to save room. Please try again.');
+        return null;
+      }
+
+      state.createdSlug = data.room.slug;
+      state.slug = data.room.slug;
+      if (slugInput) slugInput.value = data.room.slug;
+      const roomWithUnlock = { ...data.room, unlocked: true };
+      if (typeof window.setActiveWorkspaceRoom === 'function') {
+        window.setActiveWorkspaceRoom(roomWithUnlock);
+      } else {
+        window.currentCreatedRoom = roomWithUnlock;
+      }
+      syncPreview();
+      loadSavedRooms();
+      return roomWithUnlock;
     };
 
     window.onCreateRoomViewOpened = () => {
@@ -1499,6 +1566,7 @@
         state.name = nameInput.value;
         if (!state.slugManual) {
           state.slug = slugify(state.name) || 'meeting-room';
+          state.createdSlug = null;
           if (slugInput) slugInput.value = state.slug;
         }
         showAlert('');
@@ -1510,6 +1578,9 @@
       slugInput.addEventListener('input', () => {
         const cleaned = slugify(slugInput.value);
         state.slugManual = slugInput.value.trim().length > 0;
+        if (state.createdSlug && cleaned !== state.createdSlug) {
+          state.createdSlug = null;
+        }
         state.slug = cleaned;
         syncPreview();
       });
@@ -1517,21 +1588,28 @@
 
     if (copyBtn) {
       let toastTimer = null;
-      copyBtn.addEventListener('click', () => {
-        const safeSlug = state.slug.trim() || slugify(state.name) || 'meeting-room';
-        const inviteUrl = `${window.location.origin}/?room=${safeSlug}`;
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          navigator.clipboard.writeText(inviteUrl).catch(() => {});
-        }
-        if (copyToast) {
-          copyToast.classList.remove('hidden');
-          clearTimeout(toastTimer);
-          toastTimer = setTimeout(() => copyToast.classList.add('hidden'), 2400);
-        }
-        popPreviewToast('Invite link copied!');
-        if (crCursorFx && typeof crCursorFx.spawnBurst === 'function') {
-          const r = copyBtn.getBoundingClientRect();
-          crCursorFx.spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 16);
+      copyBtn.addEventListener('click', async () => {
+        try {
+          const savedRoom = await persistCurrentRoom();
+          if (!savedRoom) return;
+          const inviteUrl = `${window.location.origin}/?room=${encodeURIComponent(savedRoom.slug)}`;
+          if (typeof window.copyTextSafe === 'function') {
+            await window.copyTextSafe(inviteUrl);
+          } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(inviteUrl).catch(() => {});
+          }
+          if (copyToast) {
+            copyToast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => copyToast.classList.add('hidden'), 2600);
+          }
+          popPreviewToast(`Invite link copied! /?room=${savedRoom.slug}`);
+          if (crCursorFx && typeof crCursorFx.spawnBurst === 'function') {
+            const r = copyBtn.getBoundingClientRect();
+            crCursorFx.spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 16);
+          }
+        } catch (_) {
+          showAlert('Network error while saving room invite link.');
         }
       });
     }
@@ -1620,47 +1698,16 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const name = state.name.trim();
-      if (!name) {
-        showAlert('Please enter a room name before launching.');
-        if (nameInput) nameInput.focus();
-        return;
-      }
-      if (state.privacy === 'locked' && !state.passcode.trim()) {
-        showAlert('Please enter a passcode for your locked room.');
-        if (passcodeInput) passcodeInput.focus();
-        return;
-      }
-
-      showAlert('');
       const submitLabel = submitBtn?.querySelector('.gs-btn-label');
       const prevLbl = submitLabel ? submitLabel.textContent : '';
       if (submitBtn) submitBtn.disabled = true;
       if (submitLabel) submitLabel.textContent = 'Creating Room...';
 
       try {
-        const res = await fetch('/api/rooms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name,
-            slug: state.slug.trim() || slugify(name),
-            preset: state.preset,
-            privacy: state.privacy,
-            passcode: state.passcode,
-            tools: state.tools,
-            maxParticipants: state.maxParticipants
-          })
-        });
-        const data = await res.json();
-        if (!res.ok || !data || data.status !== 'ok') {
-          showAlert((data && data.message) || 'Failed to create room. Please try again.');
-          return;
-        }
-        window.currentCreatedRoom = data.room;
-        loadSavedRooms();
-        popPreviewToast(`Room "${data.room.name}" created!`);
-        goToWorkspaceFlow(data.room.name);
+        const savedRoom = await persistCurrentRoom();
+        if (!savedRoom) return;
+        popPreviewToast(`Room "${savedRoom.name}" launched!`);
+        goToWorkspaceFlow(savedRoom);
       } catch (_) {
         showAlert('Network error while saving room. Please check your connection.');
       } finally {
@@ -1677,14 +1724,17 @@
     try {
       const slug = new URLSearchParams(window.location.search).get('room');
       if (!slug || !slug.trim()) return;
-      fetch(`/api/rooms/${encodeURIComponent(slug.trim())}`)
+      const cleanSlug = slug.trim();
+      fetch(`/api/rooms/${encodeURIComponent(cleanSlug)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
-          const roomName = (data && data.room && data.room.name) || slug.trim();
-          window.currentCreatedRoom = (data && data.room) || { slug: slug.trim(), name: roomName };
-          goToWorkspaceFlow(roomName);
+          if (data && data.room) {
+            goToWorkspaceFlow({ ...data.room, unlocked: false });
+          } else {
+            goToWorkspaceFlow({ slug: cleanSlug, name: cleanSlug, preset: 'reception', unlocked: true });
+          }
         })
-        .catch(() => goToWorkspaceFlow(slug.trim()));
+        .catch(() => goToWorkspaceFlow({ slug: cleanSlug, name: cleanSlug, preset: 'reception', unlocked: true }));
     } catch (_) {}
   }
 

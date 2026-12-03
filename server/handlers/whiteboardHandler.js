@@ -39,14 +39,21 @@ function ensureBoard(boardId) {
   return roomBoards.get(boardId);
 }
 
+function getSpaceBoardKey(worldState, socketId, roomId) {
+  const player = worldState && typeof worldState.getPlayer === 'function' ? worldState.getPlayer(socketId) : null;
+  const spaceId = (player && player.spaceId) || 'default-office';
+  return `${spaceId}:${roomId}`;
+}
+
 function registerWhiteboardHandlers(io, socket, worldState) {
   /**
    * Tham gia kênh bảng vẽ và nhận toàn bộ dữ liệu các trang hiện tại
    */
   socket.on('WHITEBOARD_GET_HISTORY', ({ roomId }) => {
     if (!roomId) return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     socket.emit('WHITEBOARD_STATE', {
       roomId,
       pages: board.pages
@@ -58,8 +65,9 @@ function registerWhiteboardHandlers(io, socket, worldState) {
    */
   socket.on('WHITEBOARD_ADD_ITEM', ({ roomId, pageIndex, item }) => {
     if (!roomId || !item || typeof pageIndex !== 'number') return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     while (board.pages.length <= pageIndex) {
       board.pages.push({
         id: `page_${board.pages.length + 1}`,
@@ -72,7 +80,7 @@ function registerWhiteboardHandlers(io, socket, worldState) {
       page.items.push(item);
       if (page.items.length > 2000) page.items.shift();
     }
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_ADD_ITEM', { roomId, pageIndex, item });
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_ADD_ITEM', { roomId, pageIndex, item });
   });
 
   /**
@@ -80,8 +88,9 @@ function registerWhiteboardHandlers(io, socket, worldState) {
    */
   socket.on('WHITEBOARD_SYNC_PAGE', ({ roomId, pageIndex, page }) => {
     if (!roomId || typeof pageIndex !== 'number' || !page) return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     while (board.pages.length <= pageIndex) {
       board.pages.push({
         id: `page_${board.pages.length + 1}`,
@@ -94,7 +103,7 @@ function registerWhiteboardHandlers(io, socket, worldState) {
       bgStyle: page.bgStyle || 'grid',
       items: Array.isArray(page.items) ? page.items.slice(0, 2000) : []
     };
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_SYNC_PAGE', {
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_SYNC_PAGE', {
       roomId,
       pageIndex,
       page: board.pages[pageIndex]
@@ -106,15 +115,16 @@ function registerWhiteboardHandlers(io, socket, worldState) {
    */
   socket.on('WHITEBOARD_ADD_PAGE', ({ roomId, page }) => {
     if (!roomId) return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     const newPage = {
       id: (page && page.id) || `page_${board.pages.length + 1}`,
       bgStyle: (page && page.bgStyle) || 'grid',
       items: []
     };
     board.pages.push(newPage);
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_ADD_PAGE', {
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_ADD_PAGE', {
       roomId,
       pageIndex: board.pages.length - 1,
       page: newPage
@@ -126,11 +136,12 @@ function registerWhiteboardHandlers(io, socket, worldState) {
    */
   socket.on('WHITEBOARD_DELETE_PAGE', ({ roomId, pageIndex }) => {
     if (!roomId || typeof pageIndex !== 'number') return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     if (board.pages.length <= 1 || pageIndex < 0 || pageIndex >= board.pages.length) return;
     board.pages.splice(pageIndex, 1);
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_STATE', {
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_STATE', {
       roomId,
       pages: board.pages
     });
@@ -141,12 +152,13 @@ function registerWhiteboardHandlers(io, socket, worldState) {
    */
   socket.on('CLEAR_BOARD', ({ roomId, pageIndex = 0 }) => {
     if (!roomId) return;
-    socket.join(`wb_${roomId}`);
-    const board = ensureBoard(roomId);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    const board = ensureBoard(boardKey);
     if (board.pages[pageIndex]) {
       board.pages[pageIndex].items = [];
     }
-    socket.to(`wb_${roomId}`).emit('CLEAR_BOARD', { roomId, pageIndex });
+    socket.to(`wb_${boardKey}`).emit('CLEAR_BOARD', { roomId, pageIndex });
   });
 
   /**
@@ -155,14 +167,15 @@ function registerWhiteboardHandlers(io, socket, worldState) {
   socket.on('WHITEBOARD_CURSOR', (payload) => {
     if (!payload || !payload.roomId) return;
     const roomId = payload.roomId;
-    socket.join(`wb_${roomId}`);
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
     const player = worldState && typeof worldState.getPlayer === 'function'
       ? worldState.getPlayer(socket.id)
       : null;
     const userName = (player && player.name) || payload.userName || 'Đồng nghiệp';
     const color = getSocketCursorColor(socket.id);
 
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_CURSOR', {
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_CURSOR', {
       roomId,
       senderId: socket.id,
       userName,
@@ -180,8 +193,9 @@ function registerWhiteboardHandlers(io, socket, worldState) {
   socket.on('WHITEBOARD_LIVE_STROKE', (payload) => {
     if (!payload || !payload.roomId) return;
     const roomId = payload.roomId;
-    socket.join(`wb_${roomId}`);
-    socket.to(`wb_${roomId}`).emit('WHITEBOARD_LIVE_STROKE', {
+    const boardKey = getSpaceBoardKey(worldState, socket.id, roomId);
+    socket.join(`wb_${boardKey}`);
+    socket.to(`wb_${boardKey}`).emit('WHITEBOARD_LIVE_STROKE', {
       roomId,
       senderId: socket.id,
       pageIndex: typeof payload.pageIndex === 'number' ? payload.pageIndex : 0,
@@ -192,7 +206,9 @@ function registerWhiteboardHandlers(io, socket, worldState) {
 
   socket.on('disconnect', () => {
     socketCursorColors.delete(socket.id);
-    socket.broadcast.emit('WHITEBOARD_CURSOR_REMOVE', { senderId: socket.id });
+    const player = worldState && typeof worldState.getPlayer === 'function' ? worldState.getPlayer(socket.id) : null;
+    const spaceId = (player && player.spaceId) || 'default-office';
+    socket.to(`space_${spaceId}`).emit('WHITEBOARD_CURSOR_REMOVE', { senderId: socket.id });
   });
 }
 

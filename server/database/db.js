@@ -10,14 +10,7 @@ const DB_FILE = path.join(__dirname, 'data.json');
 const DEFAULT_SCHEMA = {
   users: {},
   accounts: {},
-  rooms: {
-    reception: { id: 'reception', name: 'Sảnh Lễ Tân', topic: 'Chào đón thành viên mới' },
-    central_lounge: { id: 'central_lounge', name: 'Sảnh Nghỉ Ngơi', topic: 'Khu vực giao lưu & trò chuyện' },
-    open_workspace: { id: 'open_workspace', name: 'Khu Làm Việc Chung', topic: 'Không gian làm việc nhóm Agile' },
-    large_boardroom: { id: 'large_boardroom', name: 'Phòng Họp Lớn', topic: 'Họp chiến lược & Trình bày đồ án' },
-    small_meeting: { id: 'small_meeting', name: 'Phòng Họp Nhỏ', topic: 'Thảo luận kỹ thuật 1:1' },
-    library_room: { id: 'library_room', name: 'Phòng Thư Viện', topic: 'Nghiên cứu tài liệu mạng' }
-  },
+  rooms: {},
   chat_history: []
 };
 
@@ -154,6 +147,7 @@ class Database {
       senderName: message.senderName || 'Anonymous',
       text: message.text,
       scope: message.scope || 'everyone',
+      spaceId: message.spaceId || 'default-office',
       timestamp: message.timestamp || Date.now()
     };
     this.data.chat_history.push(msgRecord);
@@ -167,8 +161,11 @@ class Database {
     return msgRecord;
   }
 
-  getRecentChatMessages(limit = 50) {
-    return this.data.chat_history.slice(-limit);
+  getRecentChatMessages(limit = 50, spaceId = 'default-office') {
+    const filtered = (this.data.chat_history || []).filter(
+      (m) => (m.spaceId || 'default-office') === spaceId
+    );
+    return filtered.slice(-limit);
   }
 
   // --- Rooms Collection ---
@@ -204,29 +201,25 @@ class Database {
     return this.data.rooms[rawKey] ? this._sanitizeRoomPublic(this.data.rooms[rawKey]) : null;
   }
 
-  createRoom(payload = {}) {
-    if (!this.data.rooms) this.data.rooms = {};
-    const name = String(payload.name || '').trim().slice(0, 64);
-    if (!name) return null;
-
-    const ALLOWED_PRESETS = ['boardroom', 'coworking', 'cafe', 'zen'];
+  _buildRoomRecord(slug, payload = {}, existing = null) {
+    const ALLOWED_PRESETS = ['boardroom', 'coworking', 'cafe', 'zen', 'reception'];
     const ALLOWED_CAPACITIES = [5, 15, 50, 100];
-
-    let baseSlug = this._slugifyRoom(payload.slug || name) || `room-${Date.now().toString(36)}`;
-    let slug = baseSlug;
-    let suffix = 2;
-    while (this.data.rooms[slug]) {
-      slug = `${baseSlug.slice(0, 42)}-${suffix++}`;
-    }
-
+    const name = String(payload.name || (existing && existing.name) || '').trim().slice(0, 64);
     const privacy = payload.privacy === 'locked' ? 'locked' : 'public';
-    const passcode = privacy === 'locked' ? String(payload.passcode || '').trim().slice(0, 32) : '';
-    const preset = ALLOWED_PRESETS.includes(payload.preset) ? payload.preset : 'boardroom';
+    const nextPass = String(payload.passcode || '').trim().slice(0, 32);
+    const passcode = privacy === 'locked'
+      ? (nextPass || (existing && existing.passcode) || '')
+      : '';
+    const preset = ALLOWED_PRESETS.includes(payload.preset)
+      ? payload.preset
+      : ((existing && existing.preset) || 'boardroom');
     const capNum = Number(payload.maxParticipants);
-    const maxParticipants = ALLOWED_CAPACITIES.includes(capNum) ? capNum : 15;
+    const maxParticipants = ALLOWED_CAPACITIES.includes(capNum)
+      ? capNum
+      : ((existing && existing.maxParticipants) || 15);
     const rawTools = payload.tools || {};
 
-    const record = {
+    return {
       id: slug,
       slug,
       name,
@@ -241,12 +234,61 @@ class Database {
       },
       maxParticipants,
       custom: true,
-      createdAt: Date.now()
+      createdAt: (existing && existing.createdAt) || Date.now(),
+      updatedAt: Date.now()
     };
+  }
 
+  createRoom(payload = {}) {
+    if (!this.data.rooms) this.data.rooms = {};
+    const name = String(payload.name || '').trim().slice(0, 64);
+    if (!name) return null;
+
+    const desiredExisting = this._slugifyRoom(payload.existingSlug || '');
+    if (desiredExisting && this.data.rooms[desiredExisting]) {
+      const updated = this._buildRoomRecord(desiredExisting, payload, this.data.rooms[desiredExisting]);
+      this.data.rooms[desiredExisting] = updated;
+      this.saveData();
+      return this._sanitizeRoomPublic(updated);
+    }
+
+    let baseSlug = this._slugifyRoom(payload.slug || name) || `room-${Date.now().toString(36)}`;
+    let slug = baseSlug;
+    let suffix = 2;
+    while (this.data.rooms[slug]) {
+      slug = `${baseSlug.slice(0, 42)}-${suffix++}`;
+    }
+
+    const record = this._buildRoomRecord(slug, payload, null);
     this.data.rooms[slug] = record;
     this.saveData();
     return this._sanitizeRoomPublic(record);
+  }
+
+  updateRoom(slugOrId, payload = {}) {
+    const key = this._slugifyRoom(slugOrId);
+    const existing = key && this.data.rooms ? this.data.rooms[key] : null;
+    if (!existing) return null;
+    const updated = this._buildRoomRecord(key, payload, existing);
+    this.data.rooms[key] = updated;
+    this.saveData();
+    return this._sanitizeRoomPublic(updated);
+  }
+
+  verifyRoomPasscode(slugOrId, passcode = '') {
+    const key = this._slugifyRoom(slugOrId);
+    const room = key && this.data.rooms ? this.data.rooms[key] : null;
+    if (!room) return { found: false, valid: false };
+    if (room.privacy !== 'locked' || !room.passcode) return { found: true, valid: true };
+    return { found: true, valid: String(room.passcode) === String(passcode || '').trim() };
+  }
+
+  clearAllRoomHistory() {
+    this.data.rooms = {};
+    this.data.chat_history = [];
+    this.data.users = {};
+    this.saveData();
+    return true;
   }
 
   updateRoomTopic(roomId, topic) {

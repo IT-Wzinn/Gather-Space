@@ -9,11 +9,36 @@ class WorldState {
   /**
    * Tìm tọa độ spawn trống tại Sảnh Lễ Tân để các nhân vật không đè lên nhau
    */
-  findAvailableSpawnPosition(excludeSocketId = null) {
+  findAvailableSpawnPosition(excludeSocketId = null, spaceId = 'default-office', preset = 'reception') {
     const TILE = 32;
     const WORLD_OFFSET_TILES = 7; // +7 tiles margin around expanded campus perimeter
     const MIN_SPAWN_DIST = 84; // Khoảng cách tối thiểu 84px (~3 ô) để cả nhân vật lẫn tên không đè lên nhau
-    const existingPlayers = Array.from(this.players.values()).filter(p => p.id !== excludeSocketId && !p.isNpc);
+    const targetSpace = String(spaceId || 'default-office').trim() || 'default-office';
+    const existingPlayers = Array.from(this.players.values()).filter(
+      p => p.id !== excludeSocketId && !p.isNpc && (p.spaceId || 'default-office') === targetSpace
+    );
+
+    const PRESET_SPAWN_TILES = {
+      boardroom: { xCols: [20, 22, 18, 24, 16, 26], yRows: [21, 20, 22] },
+      coworking: { xCols: [29, 31, 27, 33, 25], yRows: [65, 64, 66] },
+      cafe:      { xCols: [48, 50, 46, 59, 61], yRows: [21, 20, 22] },
+      zen:       { xCols: [27, 29, 25, 31, 23], yRows: [47, 46, 48] }
+    };
+
+    if (PRESET_SPAWN_TILES[preset]) {
+      const cfg = PRESET_SPAWN_TILES[preset];
+      const presetCandidates = [];
+      for (const ty of cfg.yRows) {
+        for (const tx of cfg.xCols) {
+          presetCandidates.push({ x: (tx + WORLD_OFFSET_TILES) * TILE, y: (ty + WORLD_OFFSET_TILES) * TILE });
+        }
+      }
+      for (const pos of presetCandidates) {
+        const hasOverlap = existingPlayers.some(p => Math.hypot(pos.x - p.x, pos.y - p.y) < MIN_SPAWN_DIST);
+        if (!hasOverlap) return pos;
+      }
+      return presetCandidates[0];
+    }
 
     // Các hàng tọa độ hoàn toàn thông thoáng trong Sảnh Lễ Tân (cách nhau 3 ô ngang x 2 ô dọc)
     const xColsPrimary = [54, 57, 51, 59, 48, 45];
@@ -70,9 +95,13 @@ class WorldState {
    * Thêm người chơi mới vào World State
    */
   addPlayer(socketId, data = {}) {
-    const spawnPos = this.findAvailableSpawnPosition(socketId);
+    const spaceId = String(data.spaceId || 'default-office').trim() || 'default-office';
+    const roomPreset = String(data.roomPreset || 'reception').trim() || 'reception';
+    const spawnPos = this.findAvailableSpawnPosition(socketId, spaceId, roomPreset);
     const player = {
       id: socketId,
+      spaceId,
+      roomPreset,
       name: data.name || 'Lữ Quốc Vinh',
       email: String(data.email || '').trim().toLowerCase(),
       avatarUrl: String(data.avatarUrl || '').trim(),
@@ -84,7 +113,7 @@ class WorldState {
       isMoving: false,
       isSitting: !!data.isSitting,
       seatId: data.seatId || null,
-      currentRoom: data.currentRoom || 'reception',
+      currentRoom: data.currentRoom || roomPreset || 'reception',
       isCallLocked: false,
       callLockedWith: null,
       lockedWithIds: [],
@@ -142,8 +171,11 @@ class WorldState {
   /**
    * Lấy danh sách những người chơi khác (loại trừ socketId gọi tới)
    */
-  getOtherPlayers(excludeSocketId) {
-    return Array.from(this.players.values()).filter(p => p.id !== excludeSocketId);
+  getOtherPlayers(excludeSocketId, spaceId = 'default-office') {
+    const targetSpace = String(spaceId || 'default-office').trim() || 'default-office';
+    return Array.from(this.players.values()).filter(
+      p => p.id !== excludeSocketId && (p.isNpc || (p.spaceId || 'default-office') === targetSpace)
+    );
   }
 
   /**

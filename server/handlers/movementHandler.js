@@ -21,8 +21,9 @@ function registerMovementHandlers(io, socket, worldState) {
     });
 
     if (updated) {
-      // Broadcast tới tất cả client khác trong mạng (trừ người gửi)
-      socket.broadcast.emit('PLAYER_MOVED', {
+      const spaceRoom = `space_${updated.spaceId || 'default-office'}`;
+      // Broadcast tới các client trong cùng không gian phòng (trừ người gửi)
+      socket.to(spaceRoom).emit('PLAYER_MOVED', {
         id: socket.id,
         x: updated.x,
         y: updated.y,

@@ -15,6 +15,7 @@ function registerChatHandlers(io, socket, worldState) {
     }
 
     const player = worldState.getPlayer(socket.id);
+    const spaceId = (player && player.spaceId) || 'default-office';
     const senderName = (player && player.name) || payload.senderName || 'Lữ Quốc Vinh';
     const scope = (payload.scope === 'nearby') ? 'nearby' : 'everyone';
     const text = payload.text.trim();
@@ -26,6 +27,7 @@ function registerChatHandlers(io, socket, worldState) {
       senderName: senderName,
       text: text,
       scope: scope,
+      spaceId,
       channel: payload.channel || 'general',
       timestamp: Date.now()
     };
@@ -45,9 +47,9 @@ function registerChatHandlers(io, socket, worldState) {
         });
       });
     } else {
-      // 2. Phát sóng toàn mạng (Broadcast)
-      console.log(`[Network:Chat] 🌐 Broadcast "Everyone" from "${senderName}" (${socket.id}) routed to ALL sockets`);
-      io.emit('CHAT_RECEIVE', baseMessage);
+      // 2. Phát sóng trong không gian phòng (Space-scoped Broadcast)
+      console.log(`[Network:Chat] 🌐 Space "${spaceId}" broadcast from "${senderName}" (${socket.id})`);
+      io.to(`space_${spaceId}`).emit('CHAT_RECEIVE', baseMessage);
     }
   });
 
@@ -87,7 +89,9 @@ function registerChatHandlers(io, socket, worldState) {
    */
   socket.on('PLAYER_EMOTE', (payload) => {
     if (!payload || typeof payload.emoji !== 'string' || !payload.emoji.trim()) return;
-    socket.broadcast.emit('PLAYER_EMOTE', {
+    const player = worldState.getPlayer(socket.id);
+    const spaceId = (player && player.spaceId) || 'default-office';
+    socket.to(`space_${spaceId}`).emit('PLAYER_EMOTE', {
       playerId: socket.id,
       emoji: payload.emoji.trim().slice(0, 8),
       timestamp: Date.now()
@@ -99,7 +103,9 @@ function registerChatHandlers(io, socket, worldState) {
    */
   socket.on('PLAYER_CHAT_BUBBLE', (payload) => {
     if (!payload || typeof payload.text !== 'string' || !payload.text.trim()) return;
-    socket.broadcast.emit('PLAYER_CHAT_BUBBLE', {
+    const player = worldState.getPlayer(socket.id);
+    const spaceId = (player && player.spaceId) || 'default-office';
+    socket.to(`space_${spaceId}`).emit('PLAYER_CHAT_BUBBLE', {
       playerId: socket.id,
       text: payload.text.trim().slice(0, 120),
       timestamp: Date.now()
