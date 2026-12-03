@@ -9,17 +9,530 @@
   <link rel="apple-touch-icon" href="assets/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="landing.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
 
   <!-- ========================================================
-       1. PRE-JOIN VIEW (Trang đầu tiên)
+       0. LANDING HOME VIEW (Trang chủ trước khi đăng nhập)
        ======================================================== -->
-  <div id="prejoinView" class="view-screen">
+  <div id="landingView" class="view-screen">
+    <div class="gs-ambient-orbs" aria-hidden="true">
+      <span class="gs-ambient-orb gs-orb-1"></span>
+      <span class="gs-ambient-orb gs-orb-2"></span>
+      <span class="gs-ambient-orb gs-orb-3"></span>
+    </div>
+    <canvas id="gsCursorFxCanvas" class="gs-cursor-fx" aria-hidden="true"></canvas>
+    <canvas id="gsCursorSparksCanvas" class="gs-cursor-sparks" aria-hidden="true"></canvas>
+
+    <header class="gs-navbar" id="gsNavbar">
+      <div class="gs-navbar-inner">
+        <a href="#gsHeroSection" class="gs-brand">
+          <span class="gs-brand-mark">
+            <img src="assets/favicon.png" alt="Gather Space">
+          </span>
+          <span class="gs-brand-name">Gather Space</span>
+        </a>
+
+        <nav class="gs-nav-links" aria-label="Điều hướng trang chủ">
+          <a href="#gsHeroSection" class="gs-nav-link">Không gian 3D</a>
+          <a href="#gsCapabilitiesSection" class="gs-nav-link">Kiến trúc tính năng</a>
+          <a href="#gsWorkflowSection" class="gs-nav-link">Quy trình làm việc</a>
+          <a href="#gsStartSection" class="gs-nav-link">Bắt đầu</a>
+        </nav>
+
+        <div class="gs-nav-actions">
+          <a href="https://github.com/IT-Wzinn/Gather-Space" target="_blank" rel="noopener noreferrer" id="gsGithubLink" class="gs-icon-btn gs-github-btn" title="Xem mã nguồn trên GitHub" aria-label="GitHub Gather Space">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/>
+            </svg>
+          </a>
+
+          <button type="button" id="gsThemeToggleBtn" class="gs-theme-toggle" aria-label="Chuyển đổi chế độ sáng tối" aria-pressed="false" title="Chuyển chế độ Sáng / Tối">
+            <span class="gs-theme-icon-wrap" aria-hidden="true">
+              <svg class="gs-sun-moon-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle class="gs-sun-core" cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>
+                <g class="gs-sun-rays">
+                  <line x1="12" y1="2" x2="12" y2="4.2"/>
+                  <line x1="12" y1="19.8" x2="12" y2="22"/>
+                  <line x1="4.22" y1="4.22" x2="5.78" y2="5.78"/>
+                  <line x1="18.22" y1="18.22" x2="19.78" y2="19.78"/>
+                  <line x1="2" y1="12" x2="4.2" y2="12"/>
+                  <line x1="19.8" y1="12" x2="22" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.78" y2="18.22"/>
+                  <line x1="18.22" y1="5.78" x2="19.78" y2="4.22"/>
+                </g>
+                <path class="gs-moon-crescent" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="currentColor" stroke="none"/>
+              </svg>
+            </span>
+          </button>
+
+          <div id="gsNavAuthOut" class="gs-nav-actions">
+            <button type="button" id="gsNavLoginBtn" class="gs-btn gs-btn-ghost">
+              <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.52 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.28 1.49-1.13 2.75-2.41 3.6v2.99h3.9c2.28-2.1 3.56-5.2 3.56-8.83z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.9-2.99c-1.08.72-2.46 1.15-4.04 1.15-3.1 0-5.73-2.09-6.67-4.91H1.3v3.08C3.28 21.36 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.33 14.35A7.19 7.19 0 0 1 4.95 12c0-.81.14-1.6.38-2.35V6.57H1.3A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.3 5.43l4.03-3.08z"/>
+                <path fill="#EA4335" d="M12 4.74c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.31 0 3.28 2.64 1.3 6.57l4.03 3.08c.94-2.82 3.57-4.91 6.67-4.91z"/>
+              </svg>
+              <span class="gs-btn-label">Sign in</span>
+            </button>
+            <button type="button" id="gsNavCreateBtn" class="gs-btn gs-btn-primary">
+              <span class="gs-btn-label">Sign up</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+
+          <div id="gsNavAuthIn" class="gs-nav-actions hidden">
+            <div class="gs-user-chip">
+              <div class="gs-user-chip-avatar" id="gsNavAvatar">U</div>
+              <span id="gsNavUserName">Thành viên</span>
+              <button type="button" id="gsNavLogoutBtn" class="gs-logout-mini" title="Đăng xuất">Thoát</button>
+            </div>
+            <button type="button" id="gsNavEnterSpaceBtn" class="gs-btn gs-btn-primary">
+              <span class="gs-btn-label">Vào phòng ngay</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- HERO SECTION -->
+      <section class="gs-hero" id="gsHeroSection">
+        <div class="gs-container">
+          <div class="gs-hero-grid">
+            <div class="gs-hero-copy">
+              <h1 class="gs-hero-title gs-enter-1">
+                Không gian làm việc số nơi đội ngũ kết nối <span class="gs-title-accent">tự nhiên</span>
+              </h1>
+
+              <p class="gs-hero-subtitle gs-enter-2">
+                Di chuyển tự do trên mặt bằng văn phòng 2D/3D, tự động mở video và âm thanh khi lại gần đồng nghiệp, đồng bộ chat nhóm, lịch họp và bảng trắng Whiteboard trên một nền tảng duy nhất.
+              </p>
+
+              <dl class="gs-hero-facts gs-enter-4">
+                <div class="gs-fact-item">
+                  <dt>&lt; 25 ms</dt>
+                  <dd>Độ trễ WebRTC P2P trực tiếp</dd>
+                </div>
+                <div class="gs-fact-item">
+                  <dt>12+ Phân khu</dt>
+                  <dd>Văn phòng, phòng họp &amp; café</dd>
+                </div>
+                <div class="gs-fact-item">
+                  <dt>0 Link họp</dt>
+                  <dd>Lại gần đồng nghiệp là nói ngay</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- RIGHT: ARCHITECTURAL WORKSPACE STAGE -->
+            <div class="gs-showcase-wrapper gs-enter-3">
+              <div class="gs-showcase-frame" id="gsShowcaseFrame">
+                <div class="gs-frame-topbar">
+                  <div class="gs-frame-meta">
+                    <span class="gs-status-dot" aria-hidden="true"></span>
+                    <span class="gs-frame-title">HQ Office</span>
+                    <span class="gs-frame-divider" aria-hidden="true">/</span>
+                    <span class="gs-frame-zone" id="gsMapZoneLabel">Trung Tâm &amp; Thư Giãn</span>
+                  </div>
+
+                  <div class="gs-stage-tabs" role="tablist" aria-label="Chế độ xem trước">
+                    <button type="button" class="gs-tab-btn active" data-tab="office" role="tab" aria-selected="true">
+                      <span class="gs-btn-label">Không gian 3D</span>
+                      <span class="gs-tab-progress"></span>
+                    </button>
+                    <button type="button" class="gs-tab-btn" data-tab="meetings" role="tab" aria-selected="false">
+                      <span class="gs-btn-label">Video Call</span>
+                      <span class="gs-tab-progress"></span>
+                    </button>
+                    <button type="button" class="gs-tab-btn" data-tab="chatcal" role="tab" aria-selected="false">
+                      <span class="gs-btn-label">Chat &amp; Lịch</span>
+                      <span class="gs-tab-progress"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="gs-stage-viewport">
+                  <!-- TAB 1: LIVE 3D OFFICE DIORAMA (Instant 2D base + WebGL 3D upgrade) -->
+                  <div class="gs-tab-panel active" data-panel="office">
+                    <canvas id="landingMapCanvas"></canvas>
+                    <canvas id="landingMapCanvas3d"></canvas>
+
+                    <div class="gs-3d-toolbar">
+                      <span class="gs-3d-hint">Kéo xoay 3D · Nhấp mốc phòng</span>
+                      <div class="gs-3d-cam-btns" role="group" aria-label="Điều khiển góc nhìn 3D">
+                        <button type="button" id="gs3dZoomIn" class="gs-cam-btn" title="Phóng to">+</button>
+                        <button type="button" id="gs3dZoomOut" class="gs-cam-btn" title="Thu nhỏ">−</button>
+                        <button type="button" id="gs3dReset" class="gs-cam-btn" title="Đặt lại góc nhìn">Đặt lại</button>
+                      </div>
+                    </div>
+
+                    <!-- Interactive Zone Camera Controls -->
+                    <div class="gs-zone-bar" aria-label="Chuyển góc nhìn khu vực">
+                      <button type="button" class="gs-zone-chip active" data-zone="1">Trung tâm</button>
+                      <button type="button" class="gs-zone-chip" data-zone="0">Làm việc chung</button>
+                      <button type="button" class="gs-zone-chip" data-zone="2">Quầy Café</button>
+                      <button type="button" class="gs-zone-chip" data-zone="4">Phòng họp lớn</button>
+                      <button type="button" class="gs-zone-chip" data-zone="3">Vườn Zen</button>
+                    </div>
+
+                    <!-- Floating Colleague Webcam Card (Always-ready video with poster fallback) -->
+                    <div class="gs-floating-webcam" id="gsFloatingWebcam">
+                      <div class="gs-floating-webcam-media">
+                        <video id="gsHeroFloatingVideo" src="assets/hero_colleague_wave.mp4" poster="assets/hero_colleague_poster.jpg" autoplay loop muted playsinline preload="auto"></video>
+                        <div class="gs-webcam-live-tag">
+                          <span class="gs-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+                          <span>Proximity 1.8m</span>
+                        </div>
+                        <button type="button" id="gsExpandMeetingBtn" class="gs-webcam-expand" title="Mở chế độ Video Call">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                        </button>
+                      </div>
+                      <div class="gs-floating-webcam-meta">
+                        <strong>Minh Anh</strong>
+                        <span>Product Lead</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- TAB 2: MEETINGS VIDEO CALL PREVIEW -->
+                  <div class="gs-tab-panel gs-meetings-panel" data-panel="meetings">
+                    <div class="gs-meetings-grid">
+                      <div class="gs-video-main-card">
+                        <video id="gsMeetingsMainVideo" src="assets/hero_colleague_wave.mp4" poster="assets/hero_colleague_poster.jpg" autoplay loop muted playsinline preload="auto"></video>
+                        <div class="gs-video-nameplate">
+                          <span class="gs-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+                          <span>Minh Anh — Product Lead</span>
+                        </div>
+                      </div>
+                      <div class="gs-meetings-side">
+                        <div class="gs-peer-row">
+                          <div class="gs-peer-avatar-ring" style="background: #2f4de0;">QV</div>
+                          <div class="gs-peer-info">
+                            <div>Quốc Vinh</div>
+                            <div>Tech Lead • Đang chia sẻ màn hình</div>
+                          </div>
+                        </div>
+                        <div class="gs-peer-row">
+                          <div class="gs-peer-avatar-ring" style="background: #15803d;">KL</div>
+                          <div class="gs-peer-info">
+                            <div>Khánh Linh</div>
+                            <div>UI/UX • Đang vẽ Whiteboard</div>
+                          </div>
+                        </div>
+                        <div class="gs-peer-row">
+                          <div class="gs-peer-avatar-ring" style="background: #334155;">HĐ</div>
+                          <div class="gs-peer-info">
+                            <div>Hải Đăng</div>
+                            <div>Founder • Phòng Họp Lớn</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="gs-meetings-dock">
+                      <span>Phòng Họp Lớn • 4 thành viên đang trao đổi</span>
+                      <div class="gs-dock-controls">
+                        <span class="gs-dock-pill">Mic Bật</span>
+                        <span class="gs-dock-pill">Cam Bật</span>
+                        <span class="gs-dock-pill primary">Whiteboard</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- TAB 3: CHAT & CALENDAR LIVE SIMULATION -->
+                  <div class="gs-tab-panel gs-chatcal-panel" data-panel="chatcal">
+                    <div class="gs-sim-chat-box">
+                      <div class="gs-sim-header">
+                        <span># engineering-hub</span>
+                        <span class="gs-sim-online">10 trực tuyến</span>
+                      </div>
+                      <div class="gs-sim-messages" id="gsSimMessages"></div>
+                      <div class="gs-sim-typing">
+                        <span class="gs-typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                        <span>Tuấn Kiệt đang nhập...</span>
+                      </div>
+                    </div>
+                    <div class="gs-sim-cal-box">
+                      <div class="gs-sim-header">
+                        <span>Lịch hôm nay</span>
+                        <span class="gs-sim-sync">Đồng bộ</span>
+                      </div>
+                      <div class="gs-cal-event-list">
+                        <div class="gs-cal-event highlight">
+                          <div class="gs-cal-event-time">09:30 – 09:45 • Đang diễn ra</div>
+                          <div class="gs-cal-event-title">Daily Standup Team Tech</div>
+                          <div class="gs-cal-event-room">Phòng Họp Lớn</div>
+                        </div>
+                        <div class="gs-cal-event">
+                          <div class="gs-cal-event-time">14:00 – 15:00</div>
+                          <div class="gs-cal-event-title">Design &amp; Prototype Review</div>
+                          <div class="gs-cal-event-room">Khu Làm Việc Chung</div>
+                        </div>
+                        <div class="gs-cal-event">
+                          <div class="gs-cal-event-time">16:30 – 17:00</div>
+                          <div class="gs-cal-event-title">Coffee Break &amp; Demo</div>
+                          <div class="gs-cal-event-room">Quầy Pantry &amp; Café</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ENTERPRISE CAPABILITIES MATRIX -->
+      <section class="gs-capabilities" id="gsCapabilitiesSection">
+        <div class="gs-container">
+          <div class="gs-section-head gs-section-head-split">
+            <div>
+              <h2 class="gs-section-title">Kiến trúc cộng tác đồng bộ theo thời gian thực</h2>
+              <p class="gs-section-desc">
+                Mọi cuộc trò chuyện, bảng trắng và lịch họp vận hành trực tiếp trên mặt bằng không gian, không cần chuyển đổi giữa hàng loạt công cụ rời rạc.
+              </p>
+            </div>
+            <button type="button" id="gsCapAutoToggle" class="gs-btn gs-btn-ghost" aria-pressed="true">
+              <span class="gs-btn-label" id="gsCapAutoLabel">Tạm dừng trình diễn</span>
+            </button>
+          </div>
+
+          <div class="gs-cap-grid">
+            <div class="gs-cap-list" role="tablist" aria-label="Danh sách tính năng cốt lõi">
+              <button type="button" class="gs-cap-row active" data-cap="proximity" role="tab" aria-selected="true">
+                <span class="gs-cap-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+                </span>
+                <span class="gs-cap-copy">
+                  <strong>Không gian 3D &amp; Proximity Audio</strong>
+                  <span>Đi lại gần đồng nghiệp để mở âm thanh tự nhiên, rời khỏi phạm vi để giữ sự yên tĩnh cho cả văn phòng.</span>
+                </span>
+                <span class="gs-cap-row-bar"><span></span></span>
+              </button>
+
+              <button type="button" class="gs-cap-row" data-cap="webrtc" role="tab" aria-selected="false">
+                <span class="gs-cap-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                </span>
+                <span class="gs-cap-copy">
+                  <strong>Video Call P2P không cần gửi Link</strong>
+                  <span>Bước vào phòng họp là kết nối ngay qua WebRTC độ trễ thấp, hỗ trợ chia sẻ màn hình và khóa phòng riêng tư.</span>
+                </span>
+                <span class="gs-cap-row-bar"><span></span></span>
+              </button>
+
+              <button type="button" class="gs-cap-row" data-cap="whiteboard" role="tab" aria-selected="false">
+                <span class="gs-cap-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+                </span>
+                <span class="gs-cap-copy">
+                  <strong>Bảng trắng Whiteboard đồng bộ</strong>
+                  <span>Phác thảo sơ đồ hệ thống, dán ảnh thiết kế độ phân giải cao và cùng chỉnh sửa ngay trong cuộc gọi.</span>
+                </span>
+                <span class="gs-cap-row-bar"><span></span></span>
+              </button>
+
+              <button type="button" class="gs-cap-row" data-cap="rooms" role="tab" aria-selected="false">
+                <span class="gs-cap-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </span>
+                <span class="gs-cap-copy">
+                  <strong>Chat kênh, Lịch họp &amp; 12+ Phân khu</strong>
+                  <span>Đồng bộ kênh thảo luận, lịch trình đội ngũ và dịch chuyển nhân vật thẳng tới phòng họp chỉ bằng một chạm.</span>
+                </span>
+                <span class="gs-cap-row-bar"><span></span></span>
+              </button>
+            </div>
+
+            <div class="gs-cap-stage" id="gsCapStage">
+              <div class="gs-cap-panel active" data-cap-panel="proximity">
+                <div class="gs-cap-panel-head">
+                  <span>Mô phỏng sóng âm Proximity 3D (GLSL)</span>
+                  <span class="gs-cap-tag">Rê chuột để kéo điểm chạm</span>
+                </div>
+                <div class="gs-cap-visual">
+                  <canvas id="gsCapProximity3d" class="gs-cap-3d-canvas"></canvas>
+                </div>
+                <p class="gs-cap-caption">Khi Quốc Vinh và Minh Anh bước vào cùng bán kính giao tiếp, luồng âm thanh và webcam tự kích hoạt không cần thao tác gọi.</p>
+              </div>
+
+              <div class="gs-cap-panel" data-cap-panel="webrtc">
+                <div class="gs-cap-panel-head">
+                  <span>Cuộc gọi WebRTC trong phòng họp</span>
+                  <span class="gs-cap-tag">Chia sẻ màn hình HD</span>
+                </div>
+                <div class="gs-cap-visual gs-cap-visual-dark">
+                  <video id="gsCapMeetingVideo" src="assets/hero_colleague_wave.mp4" poster="assets/hero_colleague_poster.jpg" autoplay loop muted playsinline preload="auto" class="gs-cap-video"></video>
+                  <div class="gs-cap-wave-badge">
+                    <span class="gs-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+                    <span>Minh Anh đang nói</span>
+                  </div>
+                </div>
+                <p class="gs-cap-caption">Kết nối trực tiếp giữa các thành viên trong phòng họp lớn, hỗ trợ tắt tiếng nhanh, khóa cửa phòng và chia sẻ màn hình.</p>
+              </div>
+
+              <div class="gs-cap-panel" data-cap-panel="whiteboard">
+                <div class="gs-cap-panel-head">
+                  <span>Whiteboard theo phòng họp</span>
+                  <span class="gs-cap-tag">Lưu theo từng khu vực</span>
+                </div>
+                <div class="gs-cap-visual">
+                  <svg class="gs-anim-wb-svg" viewBox="0 0 240 120" fill="none">
+                    <rect x="20" y="22" width="64" height="42" rx="6" stroke="#2f4de0" stroke-width="2" class="gs-wb-path"/>
+                    <path d="M84 43 C122 43, 118 78, 154 78" stroke="#0f172a" stroke-width="2" stroke-linecap="round" class="gs-wb-path"/>
+                    <rect x="156" y="56" width="64" height="42" rx="6" stroke="#15803d" stroke-width="2" class="gs-wb-path"/>
+                  </svg>
+                  <div class="gs-wb-cursor">Khánh Linh</div>
+                </div>
+                <p class="gs-cap-caption">Mỗi phòng sở hữu bảng vẽ riêng lưu trạng thái theo thời gian thực để cả nhóm cùng hoàn thiện ý tưởng.</p>
+              </div>
+
+              <div class="gs-cap-panel" data-cap-panel="rooms">
+                <div class="gs-cap-panel-head">
+                  <span>Mặt bằng 12 phân khu chuyên biệt</span>
+                  <span class="gs-cap-tag">Di chuyển 1 chạm</span>
+                </div>
+                <div class="gs-cap-visual gs-cap-rooms-visual">
+                  <div class="gs-room-floor-row">
+                    <div class="gs-room-tile"><strong>01</strong><span>Sảnh Lễ Tân</span></div>
+                    <div class="gs-room-tile active"><strong>04</strong><span>Làm Việc Chung</span></div>
+                    <div class="gs-room-tile"><strong>05</strong><span>Phòng Họp Lớn</span></div>
+                  </div>
+                  <div class="gs-room-floor-row">
+                    <div class="gs-room-tile"><strong>03</strong><span>Vườn Cá Koi</span></div>
+                    <div class="gs-room-tile"><strong>08</strong><span>Thư Viện</span></div>
+                    <div class="gs-room-tile"><strong>10</strong><span>Quầy Café</span></div>
+                  </div>
+                </div>
+                <p class="gs-cap-caption">Sẵn sàng từ khu làm việc tập trung, phòng họp điều hành, thư viện đọc sách đến quầy café thư giãn.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ENTERPRISE 3-STEP WORKFLOW -->
+      <section class="gs-workflow" id="gsWorkflowSection">
+        <div class="gs-container">
+          <div class="gs-section-head">
+            <h2 class="gs-section-title">Vận hành nhịp nhàng từ sáng đến cuối ngày</h2>
+            <p class="gs-section-desc">
+              Ba bước đơn giản giúp đội ngũ từ xa làm việc tự nhiên như đang ngồi chung một tầng văn phòng.
+            </p>
+          </div>
+
+          <div class="gs-workflow-grid">
+            <article class="gs-step-card">
+              <div class="gs-step-inner">
+                <div class="gs-step-top">
+                  <span class="gs-step-num">Bước 01</span>
+                  <span class="gs-step-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+                  </span>
+                </div>
+                <h3>Vào văn phòng trong 1 chạm</h3>
+                <p>Đăng nhập Google hoặc nhập mã phòng để chọn nhân vật, kiểm tra micro/camera và xuất hiện ngay tại Sảnh Lễ Tân.</p>
+              </div>
+            </article>
+
+            <article class="gs-step-card">
+              <div class="gs-step-inner">
+                <div class="gs-step-top">
+                  <span class="gs-step-num">Bước 02</span>
+                  <span class="gs-step-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
+                  </span>
+                </div>
+                <h3>Đi lại gần để trao đổi tức thì</h3>
+                <p>Không cần tạo link họp. Di chuyển bằng phím WASD hoặc click chuột tới bàn đồng nghiệp để kết nối âm thanh và webcam.</p>
+              </div>
+            </article>
+
+            <article class="gs-step-card">
+              <div class="gs-step-inner">
+                <div class="gs-step-top">
+                  <span class="gs-step-num">Bước 03</span>
+                  <span class="gs-step-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  </span>
+                </div>
+                <h3>Họp nhóm, vẽ Whiteboard &amp; đồng bộ</h3>
+                <p>Bước vào các phòng họp chuyên biệt để trình chiếu màn hình, ghi chú trên bảng trắng và cập nhật lịch trình đội ngũ.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL CTA BANNER -->
+      <section class="gs-cta-section" id="gsStartSection">
+        <div class="gs-container">
+          <div class="gs-cta-banner">
+            <div class="gs-cta-copy">
+              <h2>Sẵn sàng đưa đội ngũ vào văn phòng số của riêng bạn?</h2>
+              <p>Đăng nhập nhanh với Google hoặc khởi tạo ngay không gian làm việc mới trong chưa đầy 10 giây.</p>
+            </div>
+            <div class="gs-cta-actions">
+              <button type="button" id="gsFooterCreateBtn" class="gs-btn gs-btn-light">
+                <span class="gs-btn-label">Sign up</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              </button>
+              <button type="button" id="gsFooterGoogleBtn" class="gs-btn gs-btn-primary gs-btn-lg">
+                <span class="gs-btn-label">Sign in</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="gs-footer">
+      <div class="gs-container gs-footer-grid">
+        <div class="gs-footer-brand">
+          <div class="gs-brand">
+            <span class="gs-brand-mark"><img src="assets/favicon.png" alt="Gather Space"></span>
+            <span class="gs-brand-name">Gather Space</span>
+          </div>
+          <p>Nền tảng không gian làm việc ảo 2D/3D giúp các đội ngũ từ xa cộng tác tự nhiên bằng âm thanh theo khoảng cách, video WebRTC và bảng trắng thời gian thực.</p>
+        </div>
+        <div class="gs-footer-col">
+          <strong>Điều hướng</strong>
+          <a href="#gsHeroSection">Không gian 3D</a>
+          <a href="#gsCapabilitiesSection">Kiến trúc tính năng</a>
+          <a href="#gsWorkflowSection">Quy trình làm việc</a>
+          <a href="https://github.com/IT-Wzinn/Gather-Space" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+        </div>
+        <div class="gs-footer-col">
+          <strong>Công nghệ cốt lõi</strong>
+          <span>WebRTC P2P Audio/Video</span>
+          <span>Three.js WebGL &amp; GLSL</span>
+          <span>Socket.IO Real-time Sync</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ========================================================
+       1. PRE-JOIN VIEW (Trang kiểm tra thiết bị trước khi vào map)
+       ======================================================== -->
+  <div id="prejoinView" class="view-screen hidden">
     <header class="app-header">
       <div class="header-left">
+        <button type="button" id="btnBackToLanding" class="auth-provider-btn" style="padding:6px 11px; margin-right:6px;" title="Quay về trang chủ">← Trang chủ</button>
         <div class="logo-box">
           <img src="assets/logo.png" alt="Gather Logo" class="gather-logo">
         </div>
@@ -1509,5 +2022,7 @@
   <script src="mapEngine.js"></script>
   <script src="characters.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="landing3d.js"></script>
+  <script src="landing.js"></script>
 </body>
 </html>

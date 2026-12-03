@@ -1,0 +1,1216 @@
+/* ==========================================================================
+   GATHER SPACE - INTERACTIVE STUDIO LANDING LOGIC
+   Live office simulation canvas, interactive zone camera, and state transitions.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const MAP_W = 4288;
+  const MAP_H = 3520;
+
+  const ZONES = [
+    { name: 'Khu Làm Việc Chung', x: 960, y: 2340, color: '#2f4de0' },
+    { name: 'Trung Tâm & Thư Giãn', x: 1968, y: 1560, color: '#0284c7' },
+    { name: 'Quầy Pantry & Café', x: 1920, y: 740, color: '#b45309' },
+    { name: 'Vườn Tiểu Cảnh & Hồ Koi', x: 1120, y: 1520, color: '#15803d' },
+    { name: 'Phòng Họp Lớn', x: 900, y: 740, color: '#4338ca' },
+    { name: 'Sảnh Lễ Tân Chính', x: 1968, y: 2360, color: '#2563eb' }
+  ];
+
+  const ACTORS_CONFIG = [
+    {
+      name: 'Minh Anh',
+      role: 'Product Lead',
+      sprite: 'assets/characters/char_2_pm.png',
+      color: '#ec4899',
+      bubbles: ['Daily 5p nhé mọi người', 'Kiểm tra lại roadmap Q4', 'Đang họp với team Design'],
+      waypoints: [
+        { x: 1860, y: 1520, pause: 2.8 },
+        { x: 1970, y: 1540, pause: 3.5 },
+        { x: 1760, y: 860, pause: 2.2 },
+        { x: 960, y: 800, pause: 3.2 }
+      ]
+    },
+    {
+      name: 'Quốc Vinh',
+      role: 'Tech Lead',
+      sprite: 'assets/characters/char_1_dev.png',
+      color: '#2f4de0',
+      bubbles: ['Đã gộp nhánh WebRTC', 'Âm thanh rõ và mượt', 'Trao đổi nhanh ở phòng nhỏ'],
+      waypoints: [
+        { x: 940, y: 2290, pause: 3.2 },
+        { x: 1090, y: 2290, pause: 2.5 },
+        { x: 1910, y: 1560, pause: 3.4 },
+        { x: 1968, y: 2320, pause: 2.4 }
+      ]
+    },
+    {
+      name: 'Hải Đăng',
+      role: 'Founder',
+      sprite: 'assets/characters/char_3_lead.png',
+      color: '#4338ca',
+      bubbles: ['Chào mừng thành viên mới', 'Sơ đồ Whiteboard rất rõ', 'Ghé khu Café trao đổi nhanh'],
+      waypoints: [
+        { x: 1960, y: 2340, pause: 2.6 },
+        { x: 1980, y: 1590, pause: 3.6 },
+        { x: 2150, y: 780, pause: 2.8 },
+        { x: 910, y: 760, pause: 3.0 }
+      ]
+    },
+    {
+      name: 'Khánh Linh',
+      role: 'UI/UX Designer',
+      sprite: 'assets/characters/char_4_designer.png',
+      color: '#15803d',
+      bubbles: ['Đã cập nhật luồng màn hình', 'Mở Whiteboard xem cùng nhé', 'Nghỉ tay bên hồ cá Koi'],
+      waypoints: [
+        { x: 840, y: 2380, pause: 3.5 },
+        { x: 1120, y: 1540, pause: 3.0 },
+        { x: 1890, y: 1490, pause: 2.8 },
+        { x: 860, y: 2240, pause: 2.4 }
+      ]
+    },
+    {
+      name: 'Tuấn Kiệt',
+      role: 'Barista',
+      sprite: 'assets/characters/char_5_barista_m.png',
+      color: '#b45309',
+      bubbles: ['Cà phê sáng vừa pha xong', 'Quầy Pantry luôn sẵn sàng'],
+      waypoints: [
+        { x: 1740, y: 700, pause: 3.4 },
+        { x: 1840, y: 760, pause: 2.5 },
+        { x: 2100, y: 740, pause: 3.0 },
+        { x: 1760, y: 820, pause: 2.8 }
+      ]
+    },
+    {
+      name: 'Thảo Vy',
+      role: 'People & HR',
+      sprite: 'assets/characters/char_7_hr.png',
+      color: '#0284c7',
+      bubbles: ['Chào buổi sáng cả nhóm', 'Onboarding lúc 10h ở Sảnh'],
+      waypoints: [
+        { x: 1900, y: 2420, pause: 3.2 },
+        { x: 2040, y: 2360, pause: 2.8 },
+        { x: 1968, y: 1620, pause: 2.4 },
+        { x: 1160, y: 1560, pause: 2.6 }
+      ]
+    },
+    {
+      name: 'Gia Bảo',
+      role: 'Sales Lead',
+      sprite: 'assets/characters/char_8_sales.png',
+      color: '#1d4ed8',
+      bubbles: ['Demo đối tác lúc 14h', 'Đang chốt tài liệu cùng PM'],
+      waypoints: [
+        { x: 2020, y: 1510, pause: 2.6 },
+        { x: 3020, y: 1890, pause: 3.2 },
+        { x: 2980, y: 2400, pause: 2.6 },
+        { x: 1968, y: 2280, pause: 2.4 }
+      ]
+    },
+    {
+      name: 'Hoàng Nam',
+      role: 'Creator',
+      sprite: 'assets/characters/char_9_creator.png',
+      color: '#dc2626',
+      bubbles: ['Đang chuẩn bị slide tuần', 'Đồng bộ file thiết kế mới'],
+      waypoints: [
+        { x: 1030, y: 2420, pause: 2.8 },
+        { x: 640, y: 1520, pause: 3.0 },
+        { x: 1930, y: 1470, pause: 2.5 },
+        { x: 2180, y: 790, pause: 2.6 }
+      ]
+    },
+    {
+      name: 'Mèo Mướp',
+      role: 'Office Pet',
+      isPet: true,
+      sprite: 'assets/cats/cat_01_tabby_orange.png',
+      color: '#d97706',
+      bubbles: ['Meow'],
+      waypoints: [
+        { x: 1930, y: 1570, pause: 2.2 },
+        { x: 2010, y: 1600, pause: 2.4 },
+        { x: 1140, y: 1530, pause: 2.8 },
+        { x: 1890, y: 1510, pause: 2.0 }
+      ]
+    },
+    {
+      name: 'Corgi Bơ',
+      role: 'Office Pet',
+      isPet: true,
+      sprite: 'assets/dogs/dog_01_corgi.png',
+      color: '#ea580c',
+      bubbles: ['Woof'],
+      waypoints: [
+        { x: 1960, y: 2380, pause: 2.0 },
+        { x: 2020, y: 2320, pause: 2.5 },
+        { x: 1000, y: 2350, pause: 2.8 },
+        { x: 1860, y: 2390, pause: 2.2 }
+      ]
+    }
+  ];
+
+  const SIM_CHAT_SCRIPT = [
+    {
+      initials: 'MA',
+      color: '#db2777',
+      author: 'Minh Anh · Product Lead',
+      text: 'Mình đang ở Sảnh Trung Tâm, mọi người ghé trao đổi nhanh Sprint mới nha.'
+    },
+    {
+      initials: 'QV',
+      color: '#2f4de0',
+      author: 'Quốc Vinh · Tech Lead',
+      text: 'Đang đi sang từ Khu Dev, vừa tối ưu xong âm thanh Proximity cho phòng họp.'
+    },
+    {
+      initials: 'KL',
+      color: '#15803d',
+      author: 'Khánh Linh · UI/UX',
+      text: 'Mình đã ghim bản phác thảo lên Whiteboard phòng họp rồi, vào xem trực tiếp nhé.'
+    },
+    {
+      initials: 'HĐ',
+      color: '#334155',
+      author: 'Hải Đăng · Founder',
+      text: 'Ổn áp rồi, ai cần cà phê thì ghé Quầy Pantry trước 9h30 nhé.'
+    }
+  ];
+
+  class LandingOfficeSim {
+    constructor(canvas, zoneLabelEl) {
+      this.canvas = canvas;
+      this.ctx = canvas ? canvas.getContext('2d') : null;
+      this.zoneLabelEl = zoneLabelEl;
+      this.mapImg = new Image();
+      this.mapLoaded = false;
+      this.sprites = new Map();
+      this.rafId = null;
+      this.lastTime = 0;
+      this.elapsed = 0;
+      this.isVisible = true;
+      this.manualHoldUntil = 0;
+      this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      this.zoneIdx = 1;
+      this.cam = { x: ZONES[1].x, y: ZONES[1].y, zoom: 0.72 };
+      this.actors = ACTORS_CONFIG.map((cfg, idx) => ({
+        ...cfg,
+        x: cfg.waypoints[0].x,
+        y: cfg.waypoints[0].y,
+        wpIndex: 1 % cfg.waypoints.length,
+        pauseTimer: (idx % 3) * 0.7,
+        direction: 'down',
+        frameIndex: 0,
+        frameTimer: 0,
+        speed: cfg.isPet ? 64 : 84 + (idx % 3) * 8,
+        bubbleIdx: idx % cfg.bubbles.length,
+        bubbleTimer: 2 + idx * 0.9
+      }));
+
+      if (this.canvas && this.ctx) {
+        this.loadAssets();
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+      }
+    }
+
+    loadAssets() {
+      this.mapImg.onload = () => {
+        this.mapLoaded = true;
+      };
+      this.mapImg.src = 'assets/office_master_blueprint.png';
+
+      ACTORS_CONFIG.forEach((cfg) => {
+        if (!this.sprites.has(cfg.sprite)) {
+          const img = new Image();
+          img.src = cfg.sprite;
+          this.sprites.set(cfg.sprite, img);
+        }
+      });
+    }
+
+    resize() {
+      if (!this.canvas || !this.canvas.parentElement) return;
+      const rect = this.canvas.parentElement.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, Math.round(rect.width));
+      const h = Math.max(200, Math.round(rect.height));
+      if (this.canvas.width !== w * dpr || this.canvas.height !== h * dpr) {
+        this.canvas.width = w * dpr;
+        this.canvas.height = h * dpr;
+      }
+      this.viewW = w;
+      this.viewH = h;
+      this.dpr = dpr;
+    }
+
+    focusZone(zoneIndex) {
+      if (zoneIndex < 0 || zoneIndex >= ZONES.length) return;
+      this.zoneIdx = zoneIndex;
+      this.manualHoldUntil = this.elapsed + 10;
+      this.syncZoneUI();
+    }
+
+    syncZoneUI() {
+      if (this.zoneLabelEl) {
+        this.zoneLabelEl.textContent = ZONES[this.zoneIdx].name;
+      }
+      document.querySelectorAll('.gs-zone-chip').forEach((chip) => {
+        chip.classList.toggle('active', Number(chip.dataset.zone) === this.zoneIdx);
+      });
+    }
+
+    start() {
+      if (!this.ctx || this.rafId) return;
+      this.lastTime = performance.now();
+      const tick = (now) => {
+        const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+        this.lastTime = now;
+        if (this.isVisible && !document.hidden) {
+          this.update(dt);
+          this.draw();
+        }
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    setVisible(visible) {
+      this.isVisible = !!visible;
+    }
+
+    update(dt) {
+      this.elapsed += dt;
+
+      if (!this.reducedMotion && this.elapsed >= this.manualHoldUntil) {
+        const cycleDuration = 8.0;
+        const autoIdx = Math.floor(this.elapsed / cycleDuration) % ZONES.length;
+        if (autoIdx !== this.zoneIdx) {
+          this.zoneIdx = autoIdx;
+          this.syncZoneUI();
+        }
+      }
+
+      const targetZone = ZONES[this.zoneIdx];
+      const driftX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.42) * 42;
+      const driftY = this.reducedMotion ? 0 : Math.cos(this.elapsed * 0.34) * 28;
+      const lerp = 1 - Math.exp(-dt * 1.4);
+      this.cam.x += (targetZone.x + driftX - this.cam.x) * lerp;
+      this.cam.y += (targetZone.y + driftY - this.cam.y) * lerp;
+      this.cam.zoom = 0.7 + (this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.32) * 0.03);
+
+      if (this.reducedMotion) return;
+
+      this.actors.forEach((actor) => {
+        actor.bubbleTimer -= dt;
+        if (actor.bubbleTimer <= 0) {
+          actor.bubbleIdx = (actor.bubbleIdx + 1) % actor.bubbles.length;
+          actor.bubbleTimer = 4.5 + Math.random() * 3.5;
+        }
+
+        if (actor.pauseTimer > 0) {
+          actor.pauseTimer -= dt;
+          actor.frameIndex = 0;
+          return;
+        }
+
+        const target = actor.waypoints[actor.wpIndex];
+        const dx = target.x - actor.x;
+        const dy = target.y - actor.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 6) {
+          actor.x = target.x;
+          actor.y = target.y;
+          actor.pauseTimer = target.pause || 2.0;
+          actor.wpIndex = (actor.wpIndex + 1) % actor.waypoints.length;
+          actor.direction = 'down';
+          actor.frameIndex = 0;
+          return;
+        }
+
+        const step = Math.min(dist, actor.speed * dt);
+        actor.x += (dx / dist) * step;
+        actor.y += (dy / dist) * step;
+
+        if (Math.abs(dx) > Math.abs(dy)) {
+          actor.direction = dx > 0 ? 'right' : 'left';
+        } else {
+          actor.direction = dy > 0 ? 'down' : 'up';
+        }
+
+        actor.frameTimer += dt;
+        if (actor.frameTimer >= 0.14) {
+          actor.frameTimer = 0;
+          actor.frameIndex = (actor.frameIndex + 1) % 4;
+        }
+      });
+    }
+
+    draw() {
+      const ctx = this.ctx;
+      const w = this.viewW || 640;
+      const h = this.viewH || 400;
+      const dpr = this.dpr || 1;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#dce8d5';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(this.cam.zoom, this.cam.zoom);
+      ctx.translate(-this.cam.x, -this.cam.y);
+
+      if (this.mapLoaded) {
+        ctx.drawImage(this.mapImg, 0, 0, MAP_W, MAP_H);
+      } else {
+        ctx.fillStyle = '#e2f0d9';
+        ctx.fillRect(0, 0, MAP_W, MAP_H);
+      }
+
+      // Draw proximity connection rings between nearby human actors
+      const humans = this.actors.filter((a) => !a.isPet);
+      for (let i = 0; i < humans.length; i++) {
+        for (let j = i + 1; j < humans.length; j++) {
+          const a = humans[i];
+          const b = humans[j];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < 170) {
+            const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 4.0 + i);
+            ctx.save();
+            ctx.strokeStyle = `rgba(47, 77, 224, ${0.32 + pulse * 0.28})`;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y - 16);
+            ctx.lineTo(b.x, b.y - 16);
+            ctx.stroke();
+
+            const midX = (a.x + b.x) / 2;
+            const midY = (a.y + b.y) / 2 - 16;
+            const rad = Math.max(46, d * 0.62) + pulse * 7;
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'rgba(47, 77, 224, 0.09)';
+            ctx.strokeStyle = 'rgba(47, 77, 224, 0.38)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(midX, midY, rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
+      const sorted = [...this.actors].sort((a, b) => a.y - b.y);
+      sorted.forEach((actor) => this.drawActor(ctx, actor));
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    drawActor(ctx, actor) {
+      const img = this.sprites.get(actor.sprite);
+      const ready = img && img.complete && img.naturalWidth > 0;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 24, 36, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(actor.x, actor.y + 4, actor.isPet ? 14 : 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (ready) {
+        let row = 0;
+        if (actor.direction === 'left') row = 1;
+        else if (actor.direction === 'right') row = 2;
+        else if (actor.direction === 'up') row = 3;
+
+        const frameW = Math.floor(img.naturalWidth / 4);
+        const frameH = Math.floor(img.naturalHeight / 4);
+        const rw = 40;
+        const rh = actor.isPet ? 40 : 66;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(
+          img,
+          actor.frameIndex * frameW,
+          row * frameH,
+          frameW,
+          frameH,
+          actor.x - rw / 2,
+          actor.y - rh + 8,
+          rw,
+          rh
+        );
+        ctx.restore();
+      } else {
+        ctx.fillStyle = actor.color;
+        ctx.beginPath();
+        ctx.arc(actor.x, actor.y - 20, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const topY = actor.y - (actor.isPet ? 38 : 66);
+      ctx.save();
+      ctx.font = '600 12px "Be Vietnam Pro", sans-serif';
+      const nameW = ctx.measureText(actor.name).width;
+      const pillW = nameW + 18;
+      const pillH = 22;
+      const pillX = actor.x - pillW / 2;
+      const pillY = topY - 16;
+
+      ctx.fillStyle = 'rgba(20, 24, 36, 0.85)';
+      this.roundRect(ctx, pillX, pillY, pillW, pillH, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(pillX + 9, pillY + pillH / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(actor.name, pillX + 15, pillY + pillH / 2 + 0.5);
+
+      if (!actor.isPet && actor.pauseTimer > 0.35) {
+        const msg = actor.bubbles[actor.bubbleIdx];
+        ctx.font = '600 11.5px "Be Vietnam Pro", sans-serif';
+        const mw = ctx.measureText(msg).width;
+        const bw = mw + 18;
+        const bh = 25;
+        const bx = actor.x - bw / 2;
+        const by = pillY - bh - 7;
+
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(20, 24, 36, 0.14)';
+        ctx.shadowBlur = 8;
+        this.roundRect(ctx, bx, by, bw, bh, 7);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        ctx.strokeStyle = 'rgba(20, 24, 36, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#141824';
+        ctx.fillText(msg, bx + 9, by + bh / 2 + 0.5);
+      }
+
+      ctx.restore();
+    }
+
+    roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+  }
+
+  function ensureAllVideosPlaying() {
+    document.querySelectorAll('#landingView video').forEach((vid) => {
+      vid.muted = true;
+      vid.defaultMuted = true;
+      vid.playsInline = true;
+      if (!vid.dataset.boundAutoplay) {
+        vid.dataset.boundAutoplay = '1';
+        const tryPlay = () => {
+          vid.muted = true;
+          const p = vid.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        };
+        vid.addEventListener('loadedmetadata', tryPlay);
+        vid.addEventListener('canplay', tryPlay);
+        if (vid.readyState >= 2) tryPlay();
+      } else if (vid.paused) {
+        vid.play().catch(() => {});
+      }
+    });
+  }
+
+  function initLandingShowcaseTabs(officeSim) {
+    const tabBtns = Array.from(document.querySelectorAll('.gs-tab-btn'));
+    const panels = Array.from(document.querySelectorAll('.gs-tab-panel'));
+    const floatingWebcam = document.getElementById('gsFloatingWebcam');
+    if (!tabBtns.length || !panels.length) return;
+
+    const TAB_ORDER = ['office', 'meetings', 'chatcal'];
+    let currentIdx = 0;
+    let autoTimer = null;
+    let isHovered = false;
+
+    const activateTab = (tabKey, restartTimer = true) => {
+      currentIdx = Math.max(0, TAB_ORDER.indexOf(tabKey));
+      tabBtns.forEach((btn) => {
+        const active = btn.dataset.tab === tabKey;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        const prog = btn.querySelector('.gs-tab-progress');
+        if (prog) {
+          prog.style.animation = 'none';
+          void prog.offsetWidth;
+          prog.style.animation = '';
+        }
+      });
+
+      panels.forEach((panel) => {
+        panel.classList.toggle('active', panel.dataset.panel === tabKey);
+      });
+
+      if (officeSim) {
+        const hasReady3d = !!(window.landingOfficeSim3D && window.landingOfficeSim3D.isReady);
+        officeSim.setVisible(tabKey === 'office' && !hasReady3d);
+      }
+      if (window.landingOfficeSim3D) {
+        window.landingOfficeSim3D.setVisible(tabKey === 'office');
+      }
+
+      if (floatingWebcam) {
+        floatingWebcam.classList.toggle('hidden', tabKey !== 'office');
+      }
+
+      ensureAllVideosPlaying();
+
+      if (restartTimer) scheduleAutoCycle();
+    };
+
+    const scheduleAutoCycle = () => {
+      if (autoTimer) clearInterval(autoTimer);
+      autoTimer = setInterval(() => {
+        if (isHovered || document.hidden) return;
+        const landingEl = document.getElementById('landingView');
+        if (!landingEl || landingEl.classList.contains('hidden')) return;
+        currentIdx = (currentIdx + 1) % TAB_ORDER.length;
+        activateTab(TAB_ORDER[currentIdx], false);
+      }, 8000);
+    };
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => activateTab(btn.dataset.tab, true));
+    });
+
+    const expandBtn = document.getElementById('gsExpandMeetingBtn');
+    if (expandBtn) {
+      expandBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        activateTab('meetings', true);
+      });
+    }
+
+    // Zone camera selector inside map viewport
+    document.querySelectorAll('.gs-zone-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (officeSim) {
+          officeSim.focusZone(Number(chip.dataset.zone));
+        }
+      });
+    });
+
+    const showcaseFrame = document.getElementById('gsShowcaseFrame');
+    if (showcaseFrame) {
+      showcaseFrame.addEventListener('mouseenter', () => { isHovered = true; });
+      showcaseFrame.addEventListener('mouseleave', () => { isHovered = false; });
+    }
+
+    activateTab('office', true);
+  }
+
+  function initCapabilitiesMatrix() {
+    const rows = Array.from(document.querySelectorAll('.gs-cap-row'));
+    const panels = Array.from(document.querySelectorAll('.gs-cap-panel'));
+    const toggleBtn = document.getElementById('gsCapAutoToggle');
+    const toggleLabel = document.getElementById('gsCapAutoLabel');
+    if (!rows.length || !panels.length) return;
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const KEYS = rows.map((r) => r.dataset.cap);
+    let idx = 0;
+    let isAuto = !reducedMotion;
+
+    const syncToggleUI = () => {
+      if (toggleBtn) toggleBtn.setAttribute('aria-pressed', isAuto ? 'true' : 'false');
+      if (toggleLabel) toggleLabel.textContent = isAuto ? 'Tạm dừng trình diễn' : 'Tiếp tục trình diễn';
+      rows.forEach((r) => r.classList.toggle('is-auto', isAuto && r.classList.contains('active')));
+    };
+
+    const selectCap = (key, manual = false) => {
+      if (manual) isAuto = false;
+      idx = Math.max(0, KEYS.indexOf(key));
+      rows.forEach((r) => {
+        const active = r.dataset.cap === key;
+        r.classList.toggle('active', active);
+        r.classList.toggle('is-auto', active && isAuto);
+        r.setAttribute('aria-selected', active ? 'true' : 'false');
+        const bar = r.querySelector('.gs-cap-row-bar span');
+        if (bar) {
+          bar.style.animation = 'none';
+          void bar.offsetWidth;
+          bar.style.animation = '';
+        }
+      });
+      panels.forEach((p) => {
+        p.classList.toggle('active', p.dataset.capPanel === key);
+      });
+      ensureAllVideosPlaying();
+      syncToggleUI();
+    };
+
+    rows.forEach((row) => {
+      row.addEventListener('click', () => selectCap(row.dataset.cap, true));
+    });
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        isAuto = !isAuto;
+        syncToggleUI();
+      });
+    }
+
+    selectCap(KEYS[0], false);
+
+    setInterval(() => {
+      if (!isAuto || document.hidden) return;
+      const landingEl = document.getElementById('landingView');
+      if (!landingEl || landingEl.classList.contains('hidden')) return;
+      idx = (idx + 1) % KEYS.length;
+      selectCap(KEYS[idx], false);
+    }, 5500);
+  }
+
+  function initSimulatedChatFeed() {
+    const msgContainer = document.getElementById('gsSimMessages');
+    const calEvents = Array.from(document.querySelectorAll('.gs-cal-event'));
+    if (!msgContainer) return;
+
+    let msgCursor = 0;
+    const appendMsg = (item) => {
+      const row = document.createElement('div');
+      row.className = 'gs-sim-msg';
+      row.innerHTML = `
+        <div class="gs-sim-msg-avatar" style="background:${item.color}">${item.initials}</div>
+        <div class="gs-sim-msg-body">
+          <div class="gs-sim-msg-author">${item.author}</div>
+          <div>${item.text}</div>
+        </div>
+      `;
+      msgContainer.appendChild(row);
+      while (msgContainer.children.length > 3) {
+        msgContainer.removeChild(msgContainer.firstElementChild);
+      }
+    };
+
+    appendMsg(SIM_CHAT_SCRIPT[0]);
+    appendMsg(SIM_CHAT_SCRIPT[1]);
+    msgCursor = 2;
+
+    setInterval(() => {
+      appendMsg(SIM_CHAT_SCRIPT[msgCursor % SIM_CHAT_SCRIPT.length]);
+      msgCursor++;
+      if (calEvents.length) {
+        const activeCal = msgCursor % calEvents.length;
+        calEvents.forEach((el, idx) => el.classList.toggle('highlight', idx === activeCal));
+      }
+    }, 3600);
+  }
+
+  function initScrollAndNav() {
+    const landingView = document.getElementById('landingView');
+    const navbar = document.getElementById('gsNavbar');
+    if (landingView && navbar) {
+      landingView.addEventListener('scroll', () => {
+        navbar.classList.toggle('scrolled', landingView.scrollTop > 12);
+      }, { passive: true });
+    }
+
+    document.querySelectorAll('#landingView a[href^="#"]').forEach((anchor) => {
+      anchor.addEventListener('click', (e) => {
+        const targetId = anchor.getAttribute('href').slice(1);
+        const targetEl = document.getElementById(targetId);
+        if (targetEl && landingView) {
+          e.preventDefault();
+          landingView.scrollTo({ top: Math.max(0, targetEl.offsetTop - 72), behavior: 'smooth' });
+        }
+      });
+    });
+  }
+
+  function syncLandingAuthState(user) {
+    const navLoggedOut = document.getElementById('gsNavAuthOut');
+    const navLoggedIn = document.getElementById('gsNavAuthIn');
+    const navAvatar = document.getElementById('gsNavAvatar');
+    const navUserName = document.getElementById('gsNavUserName');
+
+    if (!user) {
+      if (navLoggedOut) navLoggedOut.classList.remove('hidden');
+      if (navLoggedIn) navLoggedIn.classList.add('hidden');
+      return;
+    }
+
+    if (navLoggedOut) navLoggedOut.classList.add('hidden');
+    if (navLoggedIn) navLoggedIn.classList.remove('hidden');
+
+    const name = (user.name || user.email || 'Thành viên').trim();
+    if (navUserName) navUserName.textContent = name;
+    if (navAvatar) {
+      if (user.avatarUrl) {
+        navAvatar.innerHTML = `<img src="${user.avatarUrl}" alt="Avatar" referrerpolicy="no-referrer" />`;
+      } else {
+        navAvatar.textContent = name.charAt(0).toUpperCase() || 'G';
+      }
+    }
+  }
+
+  function goToWorkspaceFlow(roomCode = '') {
+    const trimmed = (roomCode || '').trim();
+    if (trimmed) {
+      const roomTitleEl = document.querySelector('#prejoinView .room-title');
+      const welcomeEl = document.querySelector('#prejoinView .welcome-heading');
+      if (roomTitleEl) roomTitleEl.textContent = trimmed;
+      if (welcomeEl) welcomeEl.textContent = `Welcome to ${trimmed}`;
+    }
+
+    if (typeof window.switchView === 'function') {
+      window.switchView('prejoin');
+    } else {
+      const landing = document.getElementById('landingView');
+      const prejoin = document.getElementById('prejoinView');
+      if (landing) landing.classList.add('hidden');
+      if (prejoin) prejoin.classList.remove('hidden');
+    }
+
+    const nameInput = document.getElementById('userNameInput');
+    if (nameInput && !nameInput.value.trim() && window.currentAuthUser && window.currentAuthUser.name) {
+      nameInput.value = window.currentAuthUser.name;
+    }
+  }
+
+  function wireActions() {
+    ['gsNavCreateBtn', 'gsNavEnterSpaceBtn', 'gsFooterCreateBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', () => goToWorkspaceFlow());
+    });
+
+    ['gsNavLoginBtn', 'gsFooterGoogleBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('click', () => {
+        if (window.currentAuthUser) {
+          goToWorkspaceFlow();
+          return;
+        }
+        window.__gsPendingEnterAfterAuth = true;
+        if (typeof window.startGoogleLogin === 'function') {
+          window.startGoogleLogin();
+        } else {
+          const fallbackBtn = document.getElementById('btnLoginGoogle');
+          if (fallbackBtn) fallbackBtn.click();
+        }
+      });
+    });
+
+    const navLogoutBtn = document.getElementById('gsNavLogoutBtn');
+    if (navLogoutBtn) {
+      navLogoutBtn.addEventListener('click', () => {
+        const realLogout = document.getElementById('btnAuthLogout');
+        if (realLogout) realLogout.click();
+      });
+    }
+
+    const backHomeBtn = document.getElementById('btnBackToLanding');
+    if (backHomeBtn) {
+      backHomeBtn.addEventListener('click', () => {
+        if (typeof window.switchView === 'function') {
+          window.switchView('landing');
+        }
+      });
+    }
+  }
+
+  function initLandingThemeToggle(onBurstAt) {
+    const landingView = document.getElementById('landingView');
+    const toggleBtn = document.getElementById('gsThemeToggleBtn');
+    if (!landingView || !toggleBtn) return;
+
+    const applyTheme = (isDark, animate = false) => {
+      landingView.classList.toggle('gs-dark', isDark);
+      toggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      toggleBtn.title = isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối';
+      try {
+        localStorage.setItem('gs_landing_theme', isDark ? 'dark' : 'light');
+      } catch (_) {}
+
+      if (animate) {
+        toggleBtn.classList.remove('is-pulsing');
+        void toggleBtn.offsetWidth;
+        toggleBtn.classList.add('is-pulsing');
+        const rect = toggleBtn.getBoundingClientRect();
+        if (typeof onBurstAt === 'function') {
+          onBurstAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 22);
+        }
+      }
+    };
+
+    let savedDark = false;
+    try {
+      savedDark = localStorage.getItem('gs_landing_theme') === 'dark';
+    } catch (_) {}
+    applyTheme(savedDark, false);
+
+    toggleBtn.addEventListener('click', () => {
+      applyTheme(!landingView.classList.contains('gs-dark'), true);
+    });
+  }
+
+  function initInteractiveMotion() {
+    const landingView = document.getElementById('landingView');
+    if (!landingView) return;
+
+    // Interactive cursor glow spotlight on cards & facts
+    const interactiveCards = landingView.querySelectorAll('.gs-fact-item, .gs-step-card');
+    interactiveCards.forEach((card) => {
+      card.addEventListener('pointermove', (e) => {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+        card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+      }, { passive: true });
+    });
+
+    // Staggered scroll-reveal entrance for lower sections & step cards
+    const revealTargets = Array.from(
+      landingView.querySelectorAll('.gs-capabilities, .gs-workflow, .gs-cta-section, .gs-step-card')
+    );
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || typeof IntersectionObserver !== 'function') {
+      revealTargets.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+
+    revealTargets.forEach((el, idx) => {
+      el.classList.add('gs-reveal');
+      if (el.classList.contains('gs-step-card')) {
+        el.style.transitionDelay = `${(idx % 3) * 85}ms`;
+      }
+    });
+
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { root: landingView, threshold: 0.08 });
+
+    revealTargets.forEach((el) => io.observe(el));
+  }
+
+  function initCursorEffects() {
+    const landingView = document.getElementById('landingView');
+    const bgCanvas = document.getElementById('gsCursorFxCanvas');
+    const fgCanvas = document.getElementById('gsCursorSparksCanvas');
+    if (!landingView || !bgCanvas || !fgCanvas) return null;
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return null;
+
+    const bgCtx = bgCanvas.getContext('2d');
+    const fgCtx = fgCanvas.getContext('2d');
+    if (!bgCtx || !fgCtx) return null;
+
+    const GRID_SIZE = 64;
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let hue = 220;
+
+    const pointer = { x: window.innerWidth * 0.62, y: window.innerHeight * 0.36, active: false };
+    const smooth = { x: pointer.x, y: pointer.y };
+    const trail = [];
+    const particles = [];
+    const bursts = [];
+    const cellGlows = new Map();
+
+    const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = landingView.clientWidth || window.innerWidth;
+      height = landingView.clientHeight || window.innerHeight;
+      [bgCanvas, fgCanvas].forEach((cv) => {
+        cv.width = Math.floor(width * dpr);
+        cv.height = Math.floor(height * dpr);
+      });
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const touchCell = (col, row, alpha, colorHue) => {
+      const key = `${col},${row}`;
+      const prev = cellGlows.get(key);
+      cellGlows.set(key, {
+        col,
+        row,
+        alpha: prev ? Math.max(prev.alpha, alpha) : alpha,
+        hue: colorHue
+      });
+    };
+
+    const spawnParticles = (x, y, count = 2, speedScale = 1, baseHue = hue) => {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (0.6 + Math.random() * 2.4) * speedScale;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.35,
+          size: 2.2 + Math.random() * 4.4,
+          hue: (baseHue + i * 24 + Math.random() * 40) % 360,
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.45,
+          isStar: Math.random() > 0.55
+        });
+      }
+      if (particles.length > 140) {
+        particles.splice(0, particles.length - 140);
+      }
+    };
+
+    const spawnBurst = (x, y, count = 18) => {
+      const h = hue;
+      bursts.push({ x, y, r: 6, maxR: 86, life: 0, maxLife: 0.55, hue: h });
+      spawnParticles(x, y, count, 1.9, h);
+    };
+
+    let lastSpawnDistX = pointer.x;
+    let lastSpawnDistY = pointer.y;
+
+    landingView.addEventListener('pointermove', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+
+      const dx = pointer.x - lastSpawnDistX;
+      const dy = pointer.y - lastSpawnDistY;
+      const moved = Math.hypot(dx, dy);
+
+      trail.push({ x: pointer.x, y: pointer.y, hue, life: 1 });
+      if (trail.length > 22) trail.shift();
+
+      if (moved > 8) {
+        const count = Math.min(4, Math.ceil(moved / 16));
+        spawnParticles(pointer.x, pointer.y, count, 0.9, hue);
+        lastSpawnDistX = pointer.x;
+        lastSpawnDistY = pointer.y;
+      }
+
+      const scrollY = landingView.scrollTop || 0;
+      const col = Math.floor(pointer.x / GRID_SIZE);
+      const row = Math.floor((pointer.y + scrollY) / GRID_SIZE);
+      touchCell(col, row, 0.72, hue);
+      touchCell(col + 1, row, 0.28, (hue + 35) % 360);
+      touchCell(col - 1, row, 0.28, (hue + 325) % 360);
+      touchCell(col, row + 1, 0.28, (hue + 70) % 360);
+      touchCell(col, row - 1, 0.28, (hue + 290) % 360);
+    }, { passive: true });
+
+    landingView.addEventListener('pointerdown', (e) => {
+      spawnBurst(e.clientX, e.clientY, 18);
+    }, { passive: true });
+
+    landingView.addEventListener('pointerleave', () => {
+      pointer.active = false;
+    }, { passive: true });
+
+    window.addEventListener('resize', resize, { passive: true });
+    resize();
+
+    let lastTs = performance.now();
+    let ambientAcc = 0;
+
+    const tick = (now) => {
+      requestAnimationFrame(tick);
+      if (document.hidden || landingView.classList.contains('hidden')) {
+        lastTs = now;
+        return;
+      }
+
+      const dt = Math.min((now - lastTs) / 1000, 0.05);
+      lastTs = now;
+      hue = (hue + dt * 68) % 360;
+
+      // Gentle idle drift when pointer has not moved yet
+      if (!pointer.active) {
+        const t = now * 0.001;
+        pointer.x = width * 0.52 + Math.cos(t * 0.7) * Math.min(220, width * 0.22);
+        pointer.y = height * 0.42 + Math.sin(t * 0.9) * Math.min(130, height * 0.16);
+      }
+      smooth.x += (pointer.x - smooth.x) * Math.min(1, dt * 12);
+      smooth.y += (pointer.y - smooth.y) * Math.min(1, dt * 12);
+
+      ambientAcc += dt;
+      if (ambientAcc >= 0.085) {
+        ambientAcc = 0;
+        if (particles.length < 28) {
+          spawnParticles(smooth.x + (Math.random() - 0.5) * 28, smooth.y + (Math.random() - 0.5) * 28, 1, 0.55, hue);
+        }
+      }
+
+      const isDark = landingView.classList.contains('gs-dark');
+      const scrollY = landingView.scrollTop || 0;
+
+      // 1. Background Grid Square Highlighter & Soft Rainbow Spotlight
+      bgCtx.clearRect(0, 0, width, height);
+
+      const auraRadius = 280;
+      const auraGrad = bgCtx.createRadialGradient(smooth.x, smooth.y, 10, smooth.x, smooth.y, auraRadius);
+      auraGrad.addColorStop(0, `hsla(${hue}, 92%, ${isDark ? 62 : 58}%, ${isDark ? 0.22 : 0.16})`);
+      auraGrad.addColorStop(0.45, `hsla(${(hue + 75) % 360}, 90%, ${isDark ? 60 : 56}%, ${isDark ? 0.12 : 0.09})`);
+      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      bgCtx.fillStyle = auraGrad;
+      bgCtx.fillRect(smooth.x - auraRadius, smooth.y - auraRadius, auraRadius * 2, auraRadius * 2);
+
+      for (const [key, cell] of cellGlows) {
+        cell.alpha -= dt * 1.45;
+        if (cell.alpha <= 0.01) {
+          cellGlows.delete(key);
+          continue;
+        }
+        const gx = cell.col * GRID_SIZE;
+        const gy = cell.row * GRID_SIZE - scrollY;
+        if (gy + GRID_SIZE < -20 || gy > height + 20) continue;
+        bgCtx.fillStyle = `hsla(${cell.hue}, 92%, ${isDark ? 62 : 55}%, ${cell.alpha * (isDark ? 0.16 : 0.11)})`;
+        bgCtx.fillRect(gx + 1, gy + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+        bgCtx.strokeStyle = `hsla(${cell.hue}, 95%, ${isDark ? 68 : 52}%, ${cell.alpha * (isDark ? 0.65 : 0.52)})`;
+        bgCtx.lineWidth = 1.6;
+        bgCtx.strokeRect(gx + 1, gy + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+      }
+
+      // 2. Foreground Rainbow Ribbon, Bokeh Sparks & Click Ripples
+      fgCtx.clearRect(0, 0, width, height);
+
+      for (let i = trail.length - 1; i >= 0; i--) {
+        trail[i].life -= dt * 2.8;
+        if (trail[i].life <= 0) trail.splice(i, 1);
+      }
+      if (trail.length > 1) {
+        fgCtx.save();
+        fgCtx.lineCap = 'round';
+        fgCtx.lineJoin = 'round';
+        for (let i = 1; i < trail.length; i++) {
+          const p0 = trail[i - 1];
+          const p1 = trail[i];
+          const a = Math.max(0, p1.life * 0.65);
+          fgCtx.strokeStyle = `hsla(${p1.hue}, 95%, ${isDark ? 66 : 56}%, ${a})`;
+          fgCtx.lineWidth = Math.max(1.2, p1.life * 5.2);
+          fgCtx.beginPath();
+          fgCtx.moveTo(p0.x, p0.y);
+          fgCtx.lineTo(p1.x, p1.y);
+          fgCtx.stroke();
+        }
+        fgCtx.restore();
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) {
+          particles.splice(i, 1);
+          continue;
+        }
+        pt.x += pt.vx * 60 * dt;
+        pt.y += pt.vy * 60 * dt;
+        pt.vx *= 0.96;
+        pt.vy *= 0.96;
+        const p = pt.life / pt.maxLife;
+        const alpha = (1 - p) * (isDark ? 0.92 : 0.82);
+        const rad = Math.max(0.4, pt.size * (1 - p * 0.65));
+
+        fgCtx.save();
+        fgCtx.fillStyle = `hsla(${pt.hue}, 96%, ${isDark ? 68 : 56}%, ${alpha})`;
+        fgCtx.shadowColor = `hsla(${pt.hue}, 96%, 60%, ${alpha * 0.8})`;
+        fgCtx.shadowBlur = 10;
+        fgCtx.beginPath();
+        if (pt.isStar) {
+          fgCtx.translate(pt.x, pt.y);
+          fgCtx.rotate(p * Math.PI);
+          for (let k = 0; k < 4; k++) {
+            fgCtx.lineTo(0, -rad * 1.4);
+            fgCtx.lineTo(rad * 0.38, -rad * 0.38);
+            fgCtx.rotate(Math.PI / 2);
+          }
+          fgCtx.closePath();
+        } else {
+          fgCtx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+        }
+        fgCtx.fill();
+        fgCtx.restore();
+      }
+
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        b.life += dt;
+        if (b.life >= b.maxLife) {
+          bursts.splice(i, 1);
+          continue;
+        }
+        const prog = b.life / b.maxLife;
+        const r = b.r + (b.maxR - b.r) * (1 - Math.pow(1 - prog, 3));
+        const a = (1 - prog) * 0.72;
+        fgCtx.save();
+        fgCtx.strokeStyle = `hsla(${(b.hue + prog * 110) % 360}, 95%, ${isDark ? 68 : 56}%, ${a})`;
+        fgCtx.lineWidth = Math.max(1, 3 * (1 - prog));
+        fgCtx.beginPath();
+        fgCtx.arc(b.x, b.y, r, 0, Math.PI * 2);
+        fgCtx.stroke();
+        fgCtx.restore();
+      }
+    };
+
+    requestAnimationFrame(tick);
+    return { spawnBurst };
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const canvas = document.getElementById('landingMapCanvas');
+    const zoneLabelEl = document.getElementById('gsMapZoneLabel');
+    const officeSim = canvas ? new LandingOfficeSim(canvas, zoneLabelEl) : null;
+    window.landingOfficeSim = officeSim;
+    if (officeSim) officeSim.start();
+
+    const cursorFx = initCursorEffects();
+    initLandingThemeToggle(cursorFx ? cursorFx.spawnBurst : null);
+    initInteractiveMotion();
+
+    initLandingShowcaseTabs(officeSim);
+    initCapabilitiesMatrix();
+    initSimulatedChatFeed();
+    initScrollAndNav();
+    wireActions();
+    ensureAllVideosPlaying();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) ensureAllVideosPlaying();
+    });
+    window.addEventListener('pointerdown', ensureAllVideosPlaying, { once: true, passive: true });
+    syncLandingAuthState(window.currentAuthUser || null);
+
+    window.onLandingAuthChanged = (user) => {
+      syncLandingAuthState(user);
+      if (user && window.__gsPendingEnterAfterAuth) {
+        window.__gsPendingEnterAfterAuth = false;
+        const landing = document.getElementById('landingView');
+        if (landing && !landing.classList.contains('hidden')) {
+          setTimeout(() => goToWorkspaceFlow(), 350);
+        }
+      }
+    };
+  });
+})();
