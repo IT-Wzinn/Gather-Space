@@ -100,8 +100,8 @@ function toPublicUser(account) {
   if (!account) return null;
   return {
     id: account.id || '',
-    provider: 'google',
-    name: account.name || account.email || 'Google User',
+    provider: account.provider || 'google',
+    name: account.name || account.email || 'Member',
     givenName: account.givenName || '',
     familyName: account.familyName || '',
     email: account.email || '',
@@ -122,7 +122,7 @@ function issueSessionCookie(req, res, account) {
     {
       accountKey: account.key,
       id: account.id,
-      provider: 'google',
+      provider: account.provider || 'google',
       name: account.name,
       email: account.email,
       avatarUrl: account.avatarUrl,
@@ -242,6 +242,44 @@ function registerAuthRoutes(app) {
     return res.json({
       authenticated: true,
       user: toPublicUser(account)
+    });
+  });
+
+  // Register local Username + Password account with per-user scrypt salt
+  app.post('/api/auth/register', (req, res) => {
+    const body = req.body || {};
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+
+    if (username.length < 3 || username.length > 48) {
+      return res.status(400).json({ error: 'Username must be between 3 and 48 characters.' });
+    }
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    const emailMatch = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username) ? username.toLowerCase() : '';
+    const passwordSalt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = crypto.scryptSync(password, passwordSalt, 64).toString('hex');
+
+    const result = db.createLocalAccount({
+      username,
+      email: emailMatch,
+      passwordHash,
+      passwordSalt
+    });
+
+    if (result && result.conflict) {
+      return res.status(409).json({ error: 'This account is already registered.' });
+    }
+    if (!result) {
+      return res.status(400).json({ error: 'Could not create account.' });
+    }
+
+    issueSessionCookie(req, res, result);
+    return res.status(201).json({
+      authenticated: true,
+      user: toPublicUser(result)
     });
   });
 

@@ -806,11 +806,35 @@
     }
   }
 
+  function goToSignUpFlow() {
+    if (typeof window.switchView === 'function') {
+      window.switchView('signUp');
+    } else {
+      const landing = document.getElementById('landingView');
+      const signUpView = document.getElementById('signUpView');
+      if (landing) landing.classList.add('hidden');
+      if (signUpView) signUpView.classList.remove('hidden');
+    }
+  }
+
   function wireActions() {
-    ['gsNavCreateBtn', 'gsFooterCreateBtn', 'gsNavEnterSpaceBtn'].forEach((id) => {
+    ['gsNavCreateBtn', 'gsFooterCreateBtn'].forEach((id) => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener('click', () => goToCreateRoomFlow());
+      if (el) {
+        el.addEventListener('click', () => {
+          if (window.currentAuthUser) {
+            goToCreateRoomFlow();
+          } else {
+            goToSignUpFlow();
+          }
+        });
+      }
     });
+
+    const enterSpaceBtn = document.getElementById('gsNavEnterSpaceBtn');
+    if (enterSpaceBtn) {
+      enterSpaceBtn.addEventListener('click', () => goToCreateRoomFlow());
+    }
 
     ['gsNavLoginBtn', 'gsFooterGoogleBtn'].forEach((id) => {
       const el = document.getElementById(id);
@@ -856,10 +880,12 @@
   function initLandingThemeToggle(onBurstByView = {}) {
     const landingView = document.getElementById('landingView');
     const createRoomView = document.getElementById('createRoomView');
-    const views = [landingView, createRoomView].filter(Boolean);
+    const signUpView = document.getElementById('signUpView');
+    const views = [landingView, createRoomView, signUpView].filter(Boolean);
     const toggleBtns = [
       document.getElementById('gsThemeToggleBtn'),
-      document.getElementById('crThemeToggleBtn')
+      document.getElementById('crThemeToggleBtn'),
+      document.getElementById('suThemeToggleBtn')
     ].filter(Boolean);
     if (!views.length || !toggleBtns.length) return;
 
@@ -1662,6 +1688,105 @@
     } catch (_) {}
   }
 
+  function initSignUpView(suCursorFx) {
+    const signUpView = document.getElementById('signUpView');
+    const form = document.getElementById('suRegisterForm');
+    if (!signUpView || !form) return;
+
+    const usernameInput = document.getElementById('suUsernameInput');
+    const passwordInput = document.getElementById('suPasswordInput');
+    const alertBox = document.getElementById('suFormAlert');
+    const submitBtn = document.getElementById('suSubmitBtn');
+    const googleBtn = document.getElementById('suGoogleBtn');
+
+    const showAlert = (msg) => {
+      if (!alertBox) return;
+      if (!msg) {
+        alertBox.classList.add('hidden');
+        alertBox.textContent = '';
+        return;
+      }
+      alertBox.textContent = msg;
+      alertBox.classList.remove('hidden');
+    };
+
+    [
+      document.getElementById('suNavBackBtn'),
+      document.getElementById('suBrandBackLink')
+    ].filter(Boolean).forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (typeof window.switchView === 'function') {
+          window.switchView('landing');
+        }
+      });
+    });
+
+    if (googleBtn) {
+      googleBtn.addEventListener('click', () => {
+        window.__gsPendingEnterAfterAuth = true;
+        if (typeof window.startGoogleLogin === 'function') {
+          window.startGoogleLogin();
+        } else {
+          const fallbackBtn = document.getElementById('btnLoginGoogle');
+          if (fallbackBtn) fallbackBtn.click();
+        }
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = usernameInput ? usernameInput.value.trim() : '';
+      const password = passwordInput ? passwordInput.value : '';
+
+      if (username.length < 3) {
+        showAlert('Please enter an account or username (at least 3 characters).');
+        if (usernameInput) usernameInput.focus();
+        return;
+      }
+      if (password.length < 6) {
+        showAlert('Please enter a password (at least 6 characters).');
+        if (passwordInput) passwordInput.focus();
+        return;
+      }
+
+      showAlert('');
+      const lbl = submitBtn?.querySelector('.gs-btn-label');
+      const prevTxt = lbl ? lbl.textContent : '';
+      if (submitBtn) submitBtn.disabled = true;
+      if (lbl) lbl.textContent = 'Creating account...';
+
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || !data.authenticated) {
+          showAlert((data && data.error) || 'Could not register account. Please try again.');
+          return;
+        }
+        if (suCursorFx && typeof suCursorFx.spawnBurst === 'function' && submitBtn) {
+          const r = submitBtn.getBoundingClientRect();
+          suCursorFx.spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 24);
+        }
+        if (typeof window.applyAuthUser === 'function') {
+          window.applyAuthUser(data.user);
+        } else {
+          window.currentAuthUser = data.user;
+          syncLandingAuthState(data.user);
+        }
+        goToCreateRoomFlow();
+      } catch (_) {
+        showAlert('Network error during registration. Please try again.');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        if (lbl && prevTxt) lbl.textContent = prevTxt;
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('landingMapCanvas');
     const zoneLabelEl = document.getElementById('gsMapZoneLabel');
@@ -1671,6 +1796,7 @@
 
     const landingEl = document.getElementById('landingView');
     const createRoomEl = document.getElementById('createRoomView');
+    const signUpEl = document.getElementById('signUpView');
     const landingCursorFx = initCursorEffects(
       landingEl,
       document.getElementById('gsCursorFxCanvas'),
@@ -1681,13 +1807,20 @@
       document.getElementById('crCursorFxCanvas'),
       document.getElementById('crCursorSparksCanvas')
     );
+    const suCursorFx = initCursorEffects(
+      signUpEl,
+      document.getElementById('suCursorFxCanvas'),
+      document.getElementById('suCursorSparksCanvas')
+    );
     initLandingThemeToggle({
       landingView: landingCursorFx ? landingCursorFx.spawnBurst : null,
-      createRoomView: crCursorFx ? crCursorFx.spawnBurst : null
+      createRoomView: crCursorFx ? crCursorFx.spawnBurst : null,
+      signUpView: suCursorFx ? suCursorFx.spawnBurst : null
     });
     initInteractiveMotion();
     initPopupInteractions();
     initCreateRoomView(crCursorFx);
+    initSignUpView(suCursorFx);
 
     initLandingShowcaseTabs(officeSim);
     initCapabilitiesMatrix();
@@ -1707,8 +1840,11 @@
       if (user && window.__gsPendingEnterAfterAuth) {
         window.__gsPendingEnterAfterAuth = false;
         const landing = document.getElementById('landingView');
-        if (landing && !landing.classList.contains('hidden')) {
-          setTimeout(() => goToCreateRoomFlow(), 350);
+        const suView = document.getElementById('signUpView');
+        const fromLanding = landing && !landing.classList.contains('hidden');
+        const fromSignUp = suView && !suView.classList.contains('hidden');
+        if (fromLanding || fromSignUp) {
+          setTimeout(() => goToCreateRoomFlow(), 300);
         }
       }
     };

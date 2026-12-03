@@ -116,6 +116,36 @@ class Database {
     return this.data.accounts[key] || null;
   }
 
+  createLocalAccount({ username, email, passwordHash, passwordSalt }) {
+    if (!username || !passwordHash || !passwordSalt) return null;
+    if (!this.data.accounts) this.data.accounts = {};
+    const normUser = String(username).trim().toLowerCase();
+    const key = `local:${normUser}`;
+    if (this.data.accounts[key]) {
+      return { conflict: true };
+    }
+    const now = Date.now();
+    const record = {
+      id: `loc_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      key,
+      provider: 'local',
+      username: normUser,
+      name: String(username).trim().slice(0, 48),
+      email: email || `${normUser.replace(/[^a-z0-9._-]/g, '') || 'user'}@gatherspace.local`,
+      emailVerified: false,
+      isDemo: false,
+      avatarUrl: '',
+      passwordHash,
+      passwordSalt,
+      createdAt: now,
+      lastLoginAt: now,
+      loginCount: 1
+    };
+    this.data.accounts[key] = record;
+    this.saveData();
+    return record;
+  }
+
   // --- Chat History Collection ---
   saveChatMessage(message) {
     if (!message || !message.text) return null;

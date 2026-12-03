@@ -1231,6 +1231,7 @@ let activeDropdown = null;
 // DOM Elements - Screens
 const landingView = document.getElementById('landingView');
 const createRoomView = document.getElementById('createRoomView');
+const signUpView = document.getElementById('signUpView');
 const prejoinView = document.getElementById('prejoinView');
 const officeView = document.getElementById('officeView');
 const chatView = document.getElementById('chatView');
@@ -2042,6 +2043,7 @@ function switchView(viewName) {
   // Hide all screens
   if (landingView) landingView.classList.add('hidden');
   if (createRoomView) createRoomView.classList.add('hidden');
+  if (signUpView) signUpView.classList.add('hidden');
   if (prejoinView) prejoinView.classList.add('hidden');
   if (officeView) officeView.classList.add('hidden');
   if (chatView) chatView.classList.add('hidden');
@@ -2060,6 +2062,8 @@ function switchView(viewName) {
 
   if (viewName === 'landing') {
     if (landingView) landingView.classList.remove('hidden');
+  } else if (viewName === 'signUp') {
+    if (signUpView) signUpView.classList.remove('hidden');
   } else if (viewName === 'createRoom') {
     if (createRoomView) createRoomView.classList.remove('hidden');
     if (typeof window.onCreateRoomViewOpened === 'function') {
@@ -3073,6 +3077,8 @@ function applyAuthUser(user) {
     window.onLandingAuthChanged(user);
   }
 }
+
+window.applyAuthUser = applyAuthUser;
 
 function loadGoogleIdentityScript(clientId, onCredential) {
   if (!clientId || window.__gsiScriptLoaded) return;

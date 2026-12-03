@@ -3,7 +3,7 @@
    Daylight Architectural Studio System (OKLCH) + UI/UX Pro Max Craft
    ========================================================================== */
 
-:is(#landingView, #createRoomView) {
+:is(#landingView, #createRoomView, #signUpView) {
   --gs-ground: oklch(0.985 0.004 85);
   --gs-surface: oklch(1 0 0);
   --gs-surface-glass: oklch(1 0 0 / 0.84);
@@ -50,7 +50,7 @@
   transition: background-color 0.45s var(--gs-ease), color 0.35s var(--gs-ease);
 }
 
-:is(#landingView, #createRoomView).gs-dark {
+:is(#landingView, #createRoomView, #signUpView).gs-dark {
   --gs-ground: oklch(0.135 0.022 260);
   --gs-surface: oklch(0.185 0.025 260);
   --gs-surface-glass: oklch(0.185 0.025 260 / 0.84);
@@ -74,8 +74,8 @@
     linear-gradient(to bottom, var(--gs-grid-minor) 1px, transparent 1px);
 }
 
-:is(#landingView, #createRoomView) > main,
-:is(#landingView, #createRoomView) > footer {
+:is(#landingView, #createRoomView, #signUpView) > main,
+:is(#landingView, #createRoomView, #signUpView) > footer {
   position: relative;
   z-index: 2;
 }
@@ -114,7 +114,7 @@
   will-change: transform;
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-ambient-orb {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-ambient-orb {
   opacity: 0.28;
 }
 
@@ -162,36 +162,36 @@
   100% { transform: translate3d(-48px, -42px, 0) scale(1.12); }
 }
 
-:is(#landingView, #createRoomView) *,
-:is(#landingView, #createRoomView) *::before,
-:is(#landingView, #createRoomView) *::after {
+:is(#landingView, #createRoomView, #signUpView) *,
+:is(#landingView, #createRoomView, #signUpView) *::before,
+:is(#landingView, #createRoomView, #signUpView) *::after {
   box-sizing: border-box;
 }
 
-:is(#landingView, #createRoomView) ::selection {
+:is(#landingView, #createRoomView, #signUpView) ::selection {
   background: var(--gs-accent);
   color: #ffffff;
 }
 
-:is(#landingView, #createRoomView)::-webkit-scrollbar {
+:is(#landingView, #createRoomView, #signUpView)::-webkit-scrollbar {
   width: 10px;
 }
 
-:is(#landingView, #createRoomView)::-webkit-scrollbar-track {
+:is(#landingView, #createRoomView, #signUpView)::-webkit-scrollbar-track {
   background: var(--gs-ground);
 }
 
-:is(#landingView, #createRoomView)::-webkit-scrollbar-thumb {
+:is(#landingView, #createRoomView, #signUpView)::-webkit-scrollbar-thumb {
   background: var(--gs-border-strong);
   border-radius: 999px;
   border: 2px solid var(--gs-ground);
 }
 
-:is(#landingView, #createRoomView)::-webkit-scrollbar-thumb:hover {
+:is(#landingView, #createRoomView, #signUpView)::-webkit-scrollbar-thumb:hover {
   background: var(--gs-ink-muted);
 }
 
-:is(#landingView, #createRoomView) :is(a, button, input):focus-visible {
+:is(#landingView, #createRoomView, #signUpView) :is(a, button, input):focus-visible {
   outline: 2px solid var(--gs-accent);
   outline-offset: 2px;
 }
@@ -405,7 +405,7 @@
   box-shadow: 0 8px 22px -6px oklch(0.75 0.17 75 / 0.5);
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-theme-toggle:hover {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-theme-toggle:hover {
   border-color: oklch(0.72 0.18 260);
   box-shadow: 0 8px 22px -6px oklch(0.65 0.22 260 / 0.55);
 }
@@ -431,55 +431,55 @@
 }
 
 /* Light mode shows bright Sun + radiating rays */
-:is(#landingView, #createRoomView):not(.gs-dark) .gs-theme-toggle {
+:is(#landingView, #createRoomView, #signUpView):not(.gs-dark) .gs-theme-toggle {
   color: oklch(0.66 0.18 65);
 }
 
-:is(#landingView, #createRoomView):not(.gs-dark) .gs-sun-core {
+:is(#landingView, #createRoomView, #signUpView):not(.gs-dark) .gs-sun-core {
   transform: scale(1);
   opacity: 1;
 }
 
-:is(#landingView, #createRoomView):not(.gs-dark) .gs-sun-rays {
+:is(#landingView, #createRoomView, #signUpView):not(.gs-dark) .gs-sun-rays {
   transform: rotate(0deg) scale(1);
   opacity: 1;
 }
 
-:is(#landingView, #createRoomView):not(.gs-dark) .gs-theme-toggle:hover .gs-sun-rays {
+:is(#landingView, #createRoomView, #signUpView):not(.gs-dark) .gs-theme-toggle:hover .gs-sun-rays {
   transform: rotate(45deg) scale(1.1);
 }
 
-:is(#landingView, #createRoomView):not(.gs-dark) .gs-moon-crescent {
+:is(#landingView, #createRoomView, #signUpView):not(.gs-dark) .gs-moon-crescent {
   transform: scale(0.2) rotate(-90deg);
   opacity: 0;
 }
 
 /* Dark mode shows glowing crescent Moon */
-:is(#landingView, #createRoomView).gs-dark .gs-theme-toggle {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-theme-toggle {
   color: oklch(0.84 0.14 250);
   background: oklch(0.23 0.04 260);
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-sun-moon-svg {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-sun-moon-svg {
   transform: rotate(360deg);
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-sun-core {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-sun-core {
   transform: scale(0.15);
   opacity: 0;
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-sun-rays {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-sun-rays {
   transform: rotate(90deg) scale(0.2);
   opacity: 0;
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-moon-crescent {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-moon-crescent {
   transform: scale(1) rotate(0deg);
   opacity: 1;
 }
 
-:is(#landingView, #createRoomView).gs-dark .gs-theme-toggle:hover .gs-moon-crescent {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .gs-theme-toggle:hover .gs-moon-crescent {
   transform: scale(1.12) rotate(-14deg);
 }
 
@@ -2569,7 +2569,7 @@
   animation: gsPopupToastBounce 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-:is(#landingView, #createRoomView).gs-dark .cr-form-alert {
+:is(#landingView, #createRoomView, #signUpView).gs-dark .cr-form-alert {
   color: oklch(0.82 0.14 25);
 }
 
@@ -2958,6 +2958,76 @@
   padding: 6px 11px;
   border-radius: 8px;
   font-size: 12px;
+}
+
+/* ==========================================================================
+   SIGN UP VIEW (#signUpView)
+   ========================================================================== */
+.su-shell {
+  min-height: calc(100vh - 68px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 20px 64px;
+}
+
+.su-card {
+  width: 100%;
+  max-width: 450px;
+  border-radius: 20px;
+  padding: 32px 30px;
+  background: var(--gs-surface-glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--gs-border-strong);
+  box-shadow: 0 26px 64px -18px oklch(0.18 0.02 258 / 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.su-title {
+  font-family: var(--gs-font-display);
+  font-size: clamp(28px, 3vw, 36px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--gs-ink);
+  margin: 0 0 8px;
+}
+
+.su-subtitle {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--gs-ink-muted);
+  margin: 0;
+}
+
+.su-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.su-submit-btn,
+.su-google-btn {
+  width: 100%;
+}
+
+.su-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gs-ink-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.su-divider::before,
+.su-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--gs-border);
 }
 
 /* ==========================================================================
