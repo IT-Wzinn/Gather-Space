@@ -9,12 +9,12 @@
   const MAP_H = 3520;
 
   const ZONES = [
-    { name: 'Khu Làm Việc Chung', x: 960, y: 2340, color: '#2f4de0' },
-    { name: 'Trung Tâm & Thư Giãn', x: 1968, y: 1560, color: '#0284c7' },
-    { name: 'Quầy Pantry & Café', x: 1920, y: 740, color: '#b45309' },
-    { name: 'Vườn Tiểu Cảnh & Hồ Koi', x: 1120, y: 1520, color: '#15803d' },
-    { name: 'Phòng Họp Lớn', x: 900, y: 740, color: '#4338ca' },
-    { name: 'Sảnh Lễ Tân Chính', x: 1968, y: 2360, color: '#2563eb' }
+    { name: 'Co-working Hub', x: 960, y: 2340, color: '#2f4de0' },
+    { name: 'Central Lounge', x: 1968, y: 1560, color: '#0284c7' },
+    { name: 'Pantry & Café Bar', x: 1920, y: 740, color: '#b45309' },
+    { name: 'Zen & Koi Garden', x: 1120, y: 1520, color: '#15803d' },
+    { name: 'Grand Meeting Hall', x: 900, y: 740, color: '#4338ca' },
+    { name: 'Main Reception', x: 1968, y: 2360, color: '#2563eb' }
   ];
 
   const ACTORS_CONFIG = [
@@ -23,7 +23,7 @@
       role: 'Product Lead',
       sprite: 'assets/characters/char_2_pm.png',
       color: '#ec4899',
-      bubbles: ['Daily 5p nhé mọi người', 'Kiểm tra lại roadmap Q4', 'Đang họp với team Design'],
+      bubbles: ['Quick 5m standup?', 'Reviewing Q4 roadmap', 'In a sync with Design'],
       waypoints: [
         { x: 1860, y: 1520, pause: 2.8 },
         { x: 1970, y: 1540, pause: 3.5 },
@@ -36,7 +36,7 @@
       role: 'Tech Lead',
       sprite: 'assets/characters/char_1_dev.png',
       color: '#2f4de0',
-      bubbles: ['Đã gộp nhánh WebRTC', 'Âm thanh rõ và mượt', 'Trao đổi nhanh ở phòng nhỏ'],
+      bubbles: ['Merged WebRTC branch', 'Spatial audio feels crisp', 'Syncing in Room 2'],
       waypoints: [
         { x: 940, y: 2290, pause: 3.2 },
         { x: 1090, y: 2290, pause: 2.5 },
@@ -49,7 +49,7 @@
       role: 'Founder',
       sprite: 'assets/characters/char_3_lead.png',
       color: '#4338ca',
-      bubbles: ['Chào mừng thành viên mới', 'Sơ đồ Whiteboard rất rõ', 'Ghé khu Café trao đổi nhanh'],
+      bubbles: ['Welcome to the team!', 'Whiteboard flow looks sharp', 'Grabbing coffee at Pantry'],
       waypoints: [
         { x: 1960, y: 2340, pause: 2.6 },
         { x: 1980, y: 1590, pause: 3.6 },
@@ -62,7 +62,7 @@
       role: 'UI/UX Designer',
       sprite: 'assets/characters/char_4_designer.png',
       color: '#15803d',
-      bubbles: ['Đã cập nhật luồng màn hình', 'Mở Whiteboard xem cùng nhé', 'Nghỉ tay bên hồ cá Koi'],
+      bubbles: ['Updated wireframe flows', 'Jump onto the Whiteboard', 'Chilling by the Koi pond'],
       waypoints: [
         { x: 840, y: 2380, pause: 3.5 },
         { x: 1120, y: 1540, pause: 3.0 },
@@ -75,7 +75,7 @@
       role: 'Barista',
       sprite: 'assets/characters/char_5_barista_m.png',
       color: '#b45309',
-      bubbles: ['Cà phê sáng vừa pha xong', 'Quầy Pantry luôn sẵn sàng'],
+      bubbles: ['Fresh espresso ready!', 'Pantry Café is open'],
       waypoints: [
         { x: 1740, y: 700, pause: 3.4 },
         { x: 1840, y: 760, pause: 2.5 },
@@ -88,7 +88,7 @@
       role: 'People & HR',
       sprite: 'assets/characters/char_7_hr.png',
       color: '#0284c7',
-      bubbles: ['Chào buổi sáng cả nhóm', 'Onboarding lúc 10h ở Sảnh'],
+      bubbles: ['Good morning everyone!', 'Onboarding at 10 AM in Lobby'],
       waypoints: [
         { x: 1900, y: 2420, pause: 3.2 },
         { x: 2040, y: 2360, pause: 2.8 },
@@ -101,7 +101,7 @@
       role: 'Sales Lead',
       sprite: 'assets/characters/char_8_sales.png',
       color: '#1d4ed8',
-      bubbles: ['Demo đối tác lúc 14h', 'Đang chốt tài liệu cùng PM'],
+      bubbles: ['Partner demo at 2 PM', 'Finalizing deck with PM'],
       waypoints: [
         { x: 2020, y: 1510, pause: 2.6 },
         { x: 3020, y: 1890, pause: 3.2 },
@@ -114,7 +114,7 @@
       role: 'Creator',
       sprite: 'assets/characters/char_9_creator.png',
       color: '#dc2626',
-      bubbles: ['Đang chuẩn bị slide tuần', 'Đồng bộ file thiết kế mới'],
+      bubbles: ['Preparing weekly deck', 'Syncing latest design assets'],
       waypoints: [
         { x: 1030, y: 2420, pause: 2.8 },
         { x: 640, y: 1520, pause: 3.0 },
@@ -123,7 +123,7 @@
       ]
     },
     {
-      name: 'Mèo Mướp',
+      name: 'Tabby Miu',
       role: 'Office Pet',
       isPet: true,
       sprite: 'assets/cats/cat_01_tabby_orange.png',
@@ -137,12 +137,12 @@
       ]
     },
     {
-      name: 'Corgi Bơ',
+      name: 'Sunny Corgi',
       role: 'Office Pet',
       isPet: true,
       sprite: 'assets/dogs/dog_01_corgi.png',
       color: '#ea580c',
-      bubbles: ['Woof'],
+      bubbles: ['Woof!'],
       waypoints: [
         { x: 1960, y: 2380, pause: 2.0 },
         { x: 2020, y: 2320, pause: 2.5 },
@@ -157,25 +157,25 @@
       initials: 'MA',
       color: '#db2777',
       author: 'Minh Anh · Product Lead',
-      text: 'Mình đang ở Sảnh Trung Tâm, mọi người ghé trao đổi nhanh Sprint mới nha.'
+      text: 'I am in the Central Lounge—drop by for a quick Sprint kickoff!'
     },
     {
       initials: 'QV',
       color: '#2f4de0',
       author: 'Quốc Vinh · Tech Lead',
-      text: 'Đang đi sang từ Khu Dev, vừa tối ưu xong âm thanh Proximity cho phòng họp.'
+      text: 'Walking over from the Dev bay, just tuned spatial Proximity Audio for Meeting Hall.'
     },
     {
       initials: 'KL',
       color: '#15803d',
       author: 'Khánh Linh · UI/UX',
-      text: 'Mình đã ghim bản phác thảo lên Whiteboard phòng họp rồi, vào xem trực tiếp nhé.'
+      text: 'Pinned the updated wireframes on the shared Whiteboard—4 cursors are editing live.'
     },
     {
-      initials: 'HĐ',
+      initials: 'HD',
       color: '#334155',
       author: 'Hải Đăng · Founder',
-      text: 'Ổn áp rồi, ai cần cà phê thì ghé Quầy Pantry trước 9h30 nhé.'
+      text: 'Looking great! Grab an espresso at Pantry Bar before the 9:30 AM standup.'
     }
   ];
 
@@ -639,7 +639,7 @@
 
     const syncToggleUI = () => {
       if (toggleBtn) toggleBtn.setAttribute('aria-pressed', isAuto ? 'true' : 'false');
-      if (toggleLabel) toggleLabel.textContent = isAuto ? 'Tạm dừng trình diễn' : 'Tiếp tục trình diễn';
+      if (toggleLabel) toggleLabel.textContent = isAuto ? 'Pause showcase' : 'Resume showcase';
       rows.forEach((r) => r.classList.toggle('is-auto', isAuto && r.classList.contains('active')));
     };
 
@@ -759,7 +759,7 @@
     if (navLoggedOut) navLoggedOut.classList.add('hidden');
     if (navLoggedIn) navLoggedIn.classList.remove('hidden');
 
-    const name = (user.name || user.email || 'Thành viên').trim();
+    const name = (user.name || user.email || 'Member').trim();
     if (navUserName) navUserName.textContent = name;
     if (navAvatar) {
       if (user.avatarUrl) {
@@ -844,7 +844,7 @@
     const applyTheme = (isDark, animate = false) => {
       landingView.classList.toggle('gs-dark', isDark);
       toggleBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
-      toggleBtn.title = isDark ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối';
+      toggleBtn.title = isDark ? 'Switch to Light mode' : 'Switch to Dark mode';
       try {
         localStorage.setItem('gs_landing_theme', isDark ? 'dark' : 'light');
       } catch (_) {}
@@ -1179,6 +1179,94 @@
     return { spawnBurst };
   }
 
+  function initPopupInteractions() {
+    const landingView = document.getElementById('landingView');
+    const stagePopup = document.getElementById('gsStageLivePopup');
+    const stagePopupText = document.getElementById('gsStagePopupText');
+
+    const LIVE_EVENTS = [
+      'Minh Anh & Quốc Vinh connected in Proximity',
+      '4 cursors editing Grand Meeting Hall Whiteboard',
+      'Hải Đăng started HD screen share in Room 5',
+      'Tuấn Kiệt brewed fresh espresso at Café Bar',
+      'Daily Tech Team Standup synced on Calendar'
+    ];
+    let evtIdx = 0;
+
+    const triggerStagePopup = (text) => {
+      if (!stagePopup || !stagePopupText) return;
+      stagePopupText.textContent = text;
+      stagePopup.classList.remove('is-pop');
+      void stagePopup.offsetWidth;
+      stagePopup.classList.add('is-pop');
+    };
+
+    if (stagePopup && stagePopupText) {
+      setInterval(() => {
+        if (document.hidden || !landingView || landingView.classList.contains('hidden')) return;
+        evtIdx = (evtIdx + 1) % LIVE_EVENTS.length;
+        triggerStagePopup(LIVE_EVENTS[evtIdx]);
+      }, 4200);
+
+      document.querySelectorAll('.gs-zone-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          triggerStagePopup(`Camera focused on ${chip.textContent.trim()}`);
+        });
+      });
+
+      document.querySelectorAll('.gs-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const label = btn.querySelector('.gs-btn-label')?.textContent?.trim();
+          if (label) triggerStagePopup(`Switched preview to ${label}`);
+        });
+      });
+    }
+
+    // Interactive Pop-up Modal on Fact Cards, Zone Tiles & Workflow Step Cards
+    const modal = document.getElementById('gsPopupModal');
+    const backdrop = document.getElementById('gsPopupBackdrop');
+    const closeBtn = document.getElementById('gsPopupCloseBtn');
+    const dismissBtn = document.getElementById('gsPopupDismissBtn');
+    const enterBtn = document.getElementById('gsPopupEnterBtn');
+    const modalTitle = document.getElementById('gsPopupModalTitle');
+    const modalDesc = document.getElementById('gsPopupModalDesc');
+
+    if (!modal || !modalTitle || !modalDesc) return;
+
+    const openPopup = (title, desc) => {
+      modalTitle.textContent = title || 'Interactive Highlight';
+      modalDesc.textContent = desc || '';
+      modal.classList.remove('hidden');
+    };
+
+    const closePopup = () => {
+      modal.classList.add('hidden');
+    };
+
+    document.querySelectorAll('.gs-pop-interactive').forEach((el) => {
+      el.addEventListener('click', () => {
+        openPopup(el.dataset.popupTitle, el.dataset.popupDesc);
+      });
+    });
+
+    [backdrop, closeBtn, dismissBtn].forEach((el) => {
+      if (el) el.addEventListener('click', closePopup);
+    });
+
+    if (enterBtn) {
+      enterBtn.addEventListener('click', () => {
+        closePopup();
+        goToWorkspaceFlow();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+        closePopup();
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     const canvas = document.getElementById('landingMapCanvas');
     const zoneLabelEl = document.getElementById('gsMapZoneLabel');
@@ -1189,6 +1277,7 @@
     const cursorFx = initCursorEffects();
     initLandingThemeToggle(cursorFx ? cursorFx.spawnBurst : null);
     initInteractiveMotion();
+    initPopupInteractions();
 
     initLandingShowcaseTabs(officeSim);
     initCapabilitiesMatrix();
