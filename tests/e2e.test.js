@@ -113,6 +113,14 @@ async function main() {
       return s && s.classList.contains('hidden') && office && !office.classList.contains('hidden');
     }, { timeout: 6000 });
 
+    // Verify Reception south wall corner blocks walking while actual glass entrance door is open
+    const receptionCollision = await page1.evaluate(() => ({
+      cornerWallBlocked: window.mapEngineInstance.checkCollision(54 * 32, 83 * 32),
+      southDoorWalkable: !window.mapEngineInstance.checkCollision(61 * 32, 83 * 32)
+    }));
+    assert.equal(receptionCollision.cornerWallBlocked, true, 'Reception bottom-left corner wall must block players');
+    assert.equal(receptionCollision.southDoorWalkable, true, 'Reception south glass sliding door must be walkable');
+
     // 4. Join same room on page2
     await page2.goto(`${baseUrl}/character?room=${encodeURIComponent(slug)}`, { waitUntil: 'networkidle2' });
     await page2.$eval('#userNameInput', (el) => {

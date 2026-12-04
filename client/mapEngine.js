@@ -1225,7 +1225,10 @@ class MapEngine {
         .map(d => ({ start: d.x * TILE, end: (d.x + d.w) * TILE }))
         .sort((a, b) => a.start - b.start);
       if (r.id === 'reception') {
-        bottomDoors.push({ start: 52 * TILE, end: 56 * TILE });
+        bottomDoors.push({
+          start: (52 + WORLD_OFFSET_TILES) * TILE,
+          end: (56 + WORLD_OFFSET_TILES) * TILE
+        });
         bottomDoors.sort((a, b) => a.start - b.start);
       }
       curX = rx;
