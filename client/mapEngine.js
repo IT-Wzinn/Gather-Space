@@ -390,7 +390,12 @@ class MapEngine {
   setRemotePlayers(playerList) {
     this.remotePlayers.clear();
     if (this.remoteBubbleVideos) {
-      this.remoteBubbleVideos.forEach((v) => { try { v.srcObject = null; } catch (_) {} });
+      this.remoteBubbleVideos.forEach((v) => {
+        try {
+          v.srcObject = null;
+          v.remove();
+        } catch (_) {}
+      });
       this.remoteBubbleVideos.clear();
     }
     if (Array.isArray(playerList)) {
@@ -477,7 +482,12 @@ class MapEngine {
     this.remotePlayers.delete(playerId);
     if (this.remoteBubbleVideos && this.remoteBubbleVideos.has(playerId)) {
       const vid = this.remoteBubbleVideos.get(playerId);
-      try { if (vid) vid.srcObject = null; } catch (_) {}
+      try {
+        if (vid) {
+          vid.srcObject = null;
+          vid.remove();
+        }
+      } catch (_) {}
       this.remoteBubbleVideos.delete(playerId);
     }
     if (typeof window.removePeerFromGroupCall === 'function') {
@@ -4495,6 +4505,19 @@ class MapEngine {
     ctx.restore();
   }
 
+  _ensureRemoteVideoSink() {
+    if (this._remoteVideoSink && this._remoteVideoSink.isConnected) return this._remoteVideoSink;
+    const sink = document.createElement('div');
+    sink.id = 'remoteBubbleVideoSink';
+    sink.setAttribute('aria-hidden', 'true');
+    sink.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:4px;height:4px;opacity:0.01;pointer-events:none;overflow:hidden;';
+    if (document.body) {
+      document.body.appendChild(sink);
+    }
+    this._remoteVideoSink = sink;
+    return sink;
+  }
+
   getRemoteVideoElementForPeer(peerId) {
     if (!peerId) return null;
 
@@ -4510,7 +4533,15 @@ class MapEngine {
         vid.autoplay = true;
         vid.playsInline = true;
         vid.muted = true; // Never leak audio outside proximity/meeting calls
+        vid.onloadedmetadata = () => {
+          if (vid.paused) vid.play().catch(() => {});
+        };
+        const sink = this._ensureRemoteVideoSink();
+        if (sink) sink.appendChild(vid);
         this.remoteBubbleVideos.set(peerId, vid);
+      } else if (!vid.isConnected) {
+        const sink = this._ensureRemoteVideoSink();
+        if (sink) sink.appendChild(vid);
       }
       if (vid.srcObject !== remoteStream) {
         vid.srcObject = remoteStream;
@@ -4518,15 +4549,16 @@ class MapEngine {
       } else if (vid.paused) {
         vid.play().catch(() => {});
       }
-      if (vid.videoWidth > 0 && vid.readyState >= 2) {
+      const hasLiveVideoTrack = typeof remoteStream.getVideoTracks === 'function'
+        && remoteStream.getVideoTracks().some(t => t.readyState === 'live' && t.enabled);
+      if (hasLiveVideoTrack && vid.videoWidth > 0 && vid.readyState >= 2) {
         return vid;
       }
     }
 
-    // 2. Fallback to active call card video elements
-    const peers = window.activeCallPeers ? Array.from(window.activeCallPeers.values()) : [];
-    const idx = peers.findIndex(p => p && p.id === peerId);
-    if (idx === 0 || (peers.length === 0 && window.activeProximityPeer && window.activeProximityPeer.id === peerId)) {
+    // 2. Fallback to active call card video elements (strictly matched by peerId)
+    const remoteCard = document.getElementById('remoteCallCard');
+    if (remoteCard && remoteCard.dataset && remoteCard.dataset.peerId === peerId) {
       const firstVid = document.getElementById('remoteCallVideo');
       if (firstVid && firstVid.srcObject) return firstVid;
     }
@@ -4586,9 +4618,11 @@ class MapEngine {
 
     ctx.imageSmoothingEnabled = true;
 
+    const isRemoteBubble = p !== this.player;
     let v = null;
-    if (externalVideoEl) {
-      if (externalVideoEl.videoWidth > 0 && externalVideoEl.readyState >= 2) {
+    if (isRemoteBubble) {
+      // Remote bubbles MUST ONLY render that peer's remote stream — never fall back to local webcam
+      if (externalVideoEl && externalVideoEl.videoWidth > 0 && externalVideoEl.readyState >= 2) {
         if (externalVideoEl.paused) externalVideoEl.play().catch(() => {});
         v = externalVideoEl;
       }
@@ -4623,7 +4657,7 @@ class MapEngine {
         sy = (vh - sh) / 2;
       }
       ctx.save();
-      if (!externalVideoEl) {
+      if (!isRemoteBubble) {
         // Mirror local camera horizontally
         ctx.translate(x + bw, y);
         ctx.scale(-1, 1);

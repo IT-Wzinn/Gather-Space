@@ -141,6 +141,9 @@ if (typeof io !== 'undefined') {
     if (window.mapEngineInstance) {
       window.mapEngineInstance.updateRemotePlayer(data);
     }
+    if (data && !data.isNpc && typeof window.scheduleSpaceCameraSync === 'function') {
+      window.scheduleSpaceCameraSync();
+    }
     if (data && data.currentRoom !== undefined) {
       updateOnlineRoster();
     }
@@ -149,6 +152,9 @@ if (typeof io !== 'undefined') {
   // A remote player left or disconnected
   socket.on('PLAYER_LEFT', (data) => {
     console.log(`[Network] Player left office: ${data.playerId}`);
+    if (data && data.playerId && window.remoteCameraStates) {
+      window.remoteCameraStates.delete(data.playerId);
+    }
     if (window.webrtcManager && data && data.playerId) {
       window.webrtcManager.removePeer(data.playerId);
     }
@@ -412,6 +418,9 @@ function setupNetworkMovementSync() {
 
       lastMoveEmitTime = now;
       lastSentMovement = { ...pos };
+      if (posChanged && typeof window.scheduleSpaceCameraSync === 'function') {
+        window.scheduleSpaceCameraSync();
+      }
     }
   };
 }
@@ -1246,8 +1255,18 @@ function syncSpaceCameraPeerConnections() {
   });
 }
 
+let _spaceCamSyncTimer = null;
+function scheduleSpaceCameraSync() {
+  if (_spaceCamSyncTimer) return;
+  _spaceCamSyncTimer = setTimeout(() => {
+    _spaceCamSyncTimer = null;
+    syncSpaceCameraPeerConnections();
+  }, 450);
+}
+
 window.ensureSpaceCameraPeerConnection = ensureSpaceCameraPeerConnection;
 window.syncSpaceCameraPeerConnections = syncSpaceCameraPeerConnections;
+window.scheduleSpaceCameraSync = scheduleSpaceCameraSync;
 
 function setupSpatialRoomDetection() {
   if (!window.mapEngineInstance) return;
@@ -1331,12 +1350,18 @@ function setupSpatialRoomDetection() {
         btn.classList.add('in-active-room');
         btn.title = `Tài khoản (${userNameInput ? userNameInput.value.trim() : 'Bạn'} đang trong ${newRoom.name})`;
       });
+      if (typeof window.syncSpaceCameraPeerConnections === 'function') {
+        window.syncSpaceCameraPeerConnections();
+      }
     } else {
       showRoomBannerToast('Bạn đang ở Hành lang');
       document.querySelectorAll('.dock-avatar-btn').forEach(btn => {
         btn.classList.remove('in-active-room');
         btn.title = `Tài khoản (${userNameInput ? userNameInput.value.trim() : 'Bạn'} - Đang phát tín hiệu)`;
       });
+      if (typeof window.syncSpaceCameraPeerConnections === 'function') {
+        window.syncSpaceCameraPeerConnections();
+      }
     }
     updateOnlineRoster();
     updateSidebarConversationsUI();

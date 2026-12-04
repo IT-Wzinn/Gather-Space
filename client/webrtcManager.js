@@ -101,7 +101,15 @@ class WebRTCManager {
     this.peers.forEach((pc, peerId) => {
       const sender = this._findSenderByKind(pc, kind);
       if (sender) {
-        ops.push(sender.replaceTrack(track).catch(err => console.warn(`[WebRTC] replaceTrack ${kind} failed:`, err)));
+        ops.push(
+          sender.replaceTrack(track).catch(async (err) => {
+            console.warn(`[WebRTC] replaceTrack ${kind} failed, retrying via addTrack:`, err);
+            if (targetStream) {
+              pc.addTrack(track, targetStream);
+              await this._renegotiatePeer(pc, peerId);
+            }
+          })
+        );
       } else if (targetStream) {
         pc.addTrack(track, targetStream);
         ops.push(this._renegotiatePeer(pc, peerId));
@@ -257,9 +265,30 @@ class WebRTCManager {
     // 3. Tiếp nhận luồng Media UDP trực tiếp từ Peer đối diện (ontrack)
     pc.ontrack = (event) => {
       console.log(`[WebRTC] ⚡ Received remote UDP stream from Peer: ${peerId}`);
-      const remoteStream = (event.streams && event.streams[0]) || (event.track ? new MediaStream([event.track]) : null);
-      if (!remoteStream) return;
-      this.remoteStreams.set(peerId, remoteStream);
+      const track = event.track;
+      let remoteStream = this.remoteStreams.get(peerId);
+      if (!remoteStream) {
+        remoteStream = new MediaStream();
+        this.remoteStreams.set(peerId, remoteStream);
+      }
+      if (track) {
+        remoteStream.getTracks().forEach((existing) => {
+          if (existing.kind === track.kind && existing.id !== track.id) {
+            remoteStream.removeTrack(existing);
+          }
+        });
+        if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+          remoteStream.addTrack(track);
+        }
+        track.onunmute = () => {
+          if (typeof this.onStreamAdded === 'function') {
+            this.onStreamAdded(peerId, remoteStream);
+          }
+        };
+      } else if (event.streams && event.streams[0]) {
+        remoteStream = event.streams[0];
+        this.remoteStreams.set(peerId, remoteStream);
+      }
       if (typeof this.onStreamAdded === 'function') {
         this.onStreamAdded(peerId, remoteStream);
       }

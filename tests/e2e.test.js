@@ -121,6 +121,39 @@ async function main() {
     assert.equal(receptionCollision.cornerWallBlocked, true, 'Reception bottom-left corner wall must block players');
     assert.equal(receptionCollision.southDoorWalkable, true, 'Reception south glass sliding door must be walkable');
 
+    // Verify remote player video bubble NEVER falls back to local webcam stream when remote stream is unavailable
+    const remoteLeakCheck = await page1.evaluate(async () => {
+      const me = window.mapEngineInstance;
+      const srcCanvas = document.createElement('canvas');
+      srcCanvas.width = 64;
+      srcCanvas.height = 64;
+      const sctx = srcCanvas.getContext('2d');
+      sctx.fillStyle = '#00ff00';
+      sctx.fillRect(0, 0, 64, 64);
+
+      const officeVideo = document.getElementById('officeWebcamStream');
+      const prevSrc = officeVideo ? officeVideo.srcObject : null;
+      const mockStream = srcCanvas.captureStream(10);
+      if (officeVideo) {
+        officeVideo.srcObject = mockStream;
+        await officeVideo.play().catch(() => {});
+      }
+
+      const testCanvas = document.createElement('canvas');
+      testCanvas.width = 160;
+      testCanvas.height = 160;
+      const tctx = testCanvas.getContext('2d');
+      const fakeRemote = { x: 80, y: 120, height: 52, name: 'RemotePeer' };
+      me.renderVideoBubble(tctx, fakeRemote, null, 'RemotePeer');
+      // Sample top-left area inside bubble (x=48..112, y=4..62): must NOT be green (#00ff00) from officeWebcamStream
+      const px = tctx.getImageData(60, 20, 1, 1).data;
+
+      mockStream.getTracks().forEach((t) => t.stop());
+      if (officeVideo) officeVideo.srcObject = prevSrc;
+      return { r: px[0], g: px[1], b: px[2] };
+    });
+    assert.ok(!(remoteLeakCheck.g > 200 && remoteLeakCheck.r < 40 && remoteLeakCheck.b < 40), 'Remote bubble must never draw local officeWebcamStream');
+
     // 4. Join same room on page2
     await page2.goto(`${baseUrl}/character?room=${encodeURIComponent(slug)}`, { waitUntil: 'networkidle2' });
     await page2.$eval('#userNameInput', (el) => {
