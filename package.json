@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "nodemon server/server.js",
-    "build:map": "node scripts/build_master_map.js"
+    "build:map": "node scripts/build_master_map.js",
+    "lint": "eslint server client tests",
+    "test": "node --test tests/unit.test.js",
+    "test:e2e": "node tests/e2e.test.js"
   },
   "keywords": [
     "gather-space",
@@ -27,6 +30,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "eslint": "^10.16.0",
     "nodemon": "^3.1.0",
     "puppeteer-core": "^25.19.0",
     "socket.io-client": "^4.8.4"

@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DB_FILE = path.join(__dirname, 'data.json');
 
@@ -11,7 +12,8 @@ const DEFAULT_SCHEMA = {
   users: {},
   accounts: {},
   rooms: {},
-  chat_history: []
+  chat_history: [],
+  whiteboards: {}
 };
 
 class Database {
@@ -28,27 +30,72 @@ class Database {
         if (!parsed.users) parsed.users = {};
         if (!parsed.rooms) parsed.rooms = JSON.parse(JSON.stringify(DEFAULT_SCHEMA.rooms));
         if (!parsed.chat_history) parsed.chat_history = [];
+        if (!parsed.whiteboards) parsed.whiteboards = {};
         return parsed;
       }
     } catch (err) {
-      console.warn('[Database] Could not read database file, initializing default:', err.message);
+      console.warn('[Database] Could not read database file, backing up corrupt file and initializing default:', err.message);
+      try {
+        if (fs.existsSync(DB_FILE)) {
+          const backupPath = path.join(__dirname, `data.corrupt.${Date.now()}.json`);
+          fs.copyFileSync(DB_FILE, backupPath);
+        }
+      } catch (backupErr) {
+        console.error('[Database] Failed to backup corrupt database file:', backupErr.message);
+      }
     }
 
     // Ghi khởi tạo nếu chưa có file
-    this.saveData(DEFAULT_SCHEMA);
-    return JSON.parse(JSON.stringify(DEFAULT_SCHEMA));
+    const initial = JSON.parse(JSON.stringify(DEFAULT_SCHEMA));
+    this._writeQueue = Promise.resolve();
+    this.saveData(initial);
+    return initial;
   }
 
   saveData(data = this.data) {
+    if (!this._writeQueue) this._writeQueue = Promise.resolve();
+    let serialized;
     try {
-      const dir = path.dirname(DB_FILE);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+      serialized = JSON.stringify(data, null, 2);
     } catch (err) {
-      console.error('[Database] Failed to write database file:', err);
+      console.error('[Database] Failed to serialize database:', err);
+      return Promise.resolve();
     }
+
+    this._writeQueue = this._writeQueue
+      .then(async () => {
+        const dir = path.dirname(DB_FILE);
+        await fs.promises.mkdir(dir, { recursive: true });
+        const tmpFile = `${DB_FILE}.${process.pid}.${Date.now()}.tmp`;
+        try {
+          await fs.promises.writeFile(tmpFile, serialized, 'utf8');
+          let renamed = false;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              await fs.promises.rename(tmpFile, DB_FILE);
+              renamed = true;
+              break;
+            } catch (_renameErr) {
+              if (attempt < 2) {
+                await new Promise((r) => setTimeout(r, 25));
+              }
+            }
+          }
+          if (!renamed) {
+            await fs.promises.copyFile(tmpFile, DB_FILE);
+          }
+        } finally {
+          await fs.promises.unlink(tmpFile).catch(() => {});
+        }
+      })
+      .catch((err) => {
+        console.error('[Database] Failed to write database file:', err);
+      });
+    return this._writeQueue;
+  }
+
+  flush() {
+    return this._writeQueue || Promise.resolve();
   }
 
   // --- Users Collection ---
@@ -139,22 +186,60 @@ class Database {
     return record;
   }
 
+  getAccountByUsername(username) {
+    if (!username || !this.data.accounts) return null;
+    const normUser = String(username).trim().toLowerCase();
+    return this.data.accounts[`local:${normUser}`] || null;
+  }
+
+  verifyLocalAccountPassword(username, password) {
+    const account = this.getAccountByUsername(username);
+    if (!account || !account.passwordHash || !account.passwordSalt) return null;
+    if (typeof password !== 'string' || !password) return null;
+    try {
+      const derived = crypto.scryptSync(password, account.passwordSalt, 64);
+      const expected = Buffer.from(account.passwordHash, 'hex');
+      if (derived.length !== expected.length || !crypto.timingSafeEqual(derived, expected)) {
+        return null;
+      }
+      account.lastLoginAt = Date.now();
+      account.loginCount = (account.loginCount || 0) + 1;
+      this.saveData();
+      return account;
+    } catch {
+      return null;
+    }
+  }
+
   // --- Chat History Collection ---
   saveChatMessage(message) {
-    if (!message || !message.text) return null;
+    if (!message || typeof message.text !== 'string' || !message.text.trim()) return null;
+    const spaceId = String(message.spaceId || 'default-office').trim() || 'default-office';
     const msgRecord = {
       id: message.id || `msg_${Date.now()}`,
-      senderName: message.senderName || 'Anonymous',
-      text: message.text,
+      senderName: String(message.senderName || 'Anonymous').slice(0, 64),
+      text: message.text.trim().slice(0, 2000),
       scope: message.scope || 'everyone',
-      spaceId: message.spaceId || 'default-office',
+      spaceId,
       timestamp: message.timestamp || Date.now()
     };
+    if (!Array.isArray(this.data.chat_history)) this.data.chat_history = [];
     this.data.chat_history.push(msgRecord);
 
-    // Giữ tối đa 500 tin nhắn gần nhất để tối ưu dung lượng
-    if (this.data.chat_history.length > 500) {
-      this.data.chat_history.shift();
+    // Giữ tối đa 500 tin nhắn gần nhất theo từng spaceId
+    let countForSpace = 0;
+    for (const m of this.data.chat_history) {
+      if ((m.spaceId || 'default-office') === spaceId) countForSpace += 1;
+    }
+    if (countForSpace > 500) {
+      let toDrop = countForSpace - 500;
+      this.data.chat_history = this.data.chat_history.filter((m) => {
+        if (toDrop > 0 && (m.spaceId || 'default-office') === spaceId) {
+          toDrop -= 1;
+          return false;
+        }
+        return true;
+      });
     }
 
     this.saveData();
@@ -162,19 +247,26 @@ class Database {
   }
 
   getRecentChatMessages(limit = 50, spaceId = 'default-office') {
+    const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
     const filtered = (this.data.chat_history || []).filter(
       (m) => (m.spaceId || 'default-office') === spaceId
     );
-    return filtered.slice(-limit);
+    return filtered.slice(-safeLimit);
   }
 
   // --- Rooms Collection ---
+  _hashRoomPasscode(passcode, salt = crypto.randomBytes(16).toString('hex')) {
+    const clean = String(passcode || '').trim().slice(0, 64);
+    const hash = crypto.scryptSync(clean, salt, 64).toString('hex');
+    return { passcodeHash: hash, passcodeSalt: salt };
+  }
+
   _sanitizeRoomPublic(room) {
     if (!room) return null;
-    const { passcode, ...rest } = room;
+    const { passcode, passcodeHash, passcodeSalt, ownerKey, ...rest } = room;
     return {
       ...rest,
-      hasPasscode: Boolean(passcode)
+      hasPasscode: Boolean(passcodeHash || passcode)
     };
   }
 
@@ -193,12 +285,17 @@ class Database {
     return Object.values(this.data.rooms || {}).map((r) => this._sanitizeRoomPublic(r));
   }
 
-  getRoom(slugOrId) {
+  getRoomRaw(slugOrId) {
     const key = this._slugifyRoom(slugOrId);
     if (!key || !this.data.rooms) return null;
-    if (this.data.rooms[key]) return this._sanitizeRoomPublic(this.data.rooms[key]);
+    if (this.data.rooms[key]) return this.data.rooms[key];
     const rawKey = String(slugOrId || '').trim();
-    return this.data.rooms[rawKey] ? this._sanitizeRoomPublic(this.data.rooms[rawKey]) : null;
+    return this.data.rooms[rawKey] || null;
+  }
+
+  getRoom(slugOrId) {
+    const room = this.getRoomRaw(slugOrId);
+    return room ? this._sanitizeRoomPublic(room) : null;
   }
 
   _buildRoomRecord(slug, payload = {}, existing = null) {
@@ -206,10 +303,23 @@ class Database {
     const ALLOWED_CAPACITIES = [5, 15, 50, 100];
     const name = String(payload.name || (existing && existing.name) || '').trim().slice(0, 64);
     const privacy = payload.privacy === 'locked' ? 'locked' : 'public';
-    const nextPass = String(payload.passcode || '').trim().slice(0, 32);
-    const passcode = privacy === 'locked'
-      ? (nextPass || (existing && existing.passcode) || '')
-      : '';
+    const nextPass = String(payload.passcode || '').trim().slice(0, 64);
+    let passcodeHash = '';
+    let passcodeSalt = '';
+    if (privacy === 'locked') {
+      if (nextPass) {
+        const hashed = this._hashRoomPasscode(nextPass);
+        passcodeHash = hashed.passcodeHash;
+        passcodeSalt = hashed.passcodeSalt;
+      } else if (existing && existing.passcodeHash && existing.passcodeSalt) {
+        passcodeHash = existing.passcodeHash;
+        passcodeSalt = existing.passcodeSalt;
+      } else if (existing && existing.passcode) {
+        const hashed = this._hashRoomPasscode(existing.passcode);
+        passcodeHash = hashed.passcodeHash;
+        passcodeSalt = hashed.passcodeSalt;
+      }
+    }
     const preset = ALLOWED_PRESETS.includes(payload.preset)
       ? payload.preset
       : ((existing && existing.preset) || 'boardroom');
@@ -218,6 +328,7 @@ class Database {
       ? capNum
       : ((existing && existing.maxParticipants) || 15);
     const rawTools = payload.tools || {};
+    const ownerKey = String(payload.ownerKey || (existing && existing.ownerKey) || '').trim();
 
     return {
       id: slug,
@@ -226,7 +337,9 @@ class Database {
       topic: String(payload.topic || `${preset} meeting room`).trim().slice(0, 120),
       preset,
       privacy,
-      passcode,
+      passcodeHash,
+      passcodeSalt,
+      ownerKey,
       tools: {
         whiteboard: rawTools.whiteboard !== false,
         proximity: rawTools.proximity !== false,
@@ -310,11 +423,29 @@ class Database {
   }
 
   verifyRoomPasscode(slugOrId, passcode = '') {
-    const key = this._slugifyRoom(slugOrId);
-    const room = key && this.data.rooms ? this.data.rooms[key] : null;
+    const room = this.getRoomRaw(slugOrId);
     if (!room) return { found: false, valid: false };
-    if (room.privacy !== 'locked' || !room.passcode) return { found: true, valid: true };
-    return { found: true, valid: String(room.passcode) === String(passcode || '').trim() };
+    if (room.privacy !== 'locked' || (!room.passcodeHash && !room.passcode)) {
+      return { found: true, valid: true };
+    }
+    const candidate = String(passcode || '').trim().slice(0, 64);
+    if (!candidate) return { found: true, valid: false };
+
+    if (room.passcodeHash && room.passcodeSalt) {
+      try {
+        const derived = crypto.scryptSync(candidate, room.passcodeSalt, 64);
+        const expected = Buffer.from(room.passcodeHash, 'hex');
+        const valid = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+        return { found: true, valid };
+      } catch {
+        return { found: true, valid: false };
+      }
+    }
+
+    // Legacy plaintext fallback (migrated on next update) using timingSafeEqual
+    const digestA = crypto.createHash('sha256').update(String(room.passcode)).digest();
+    const digestB = crypto.createHash('sha256').update(candidate).digest();
+    return { found: true, valid: crypto.timingSafeEqual(digestA, digestB) };
   }
 
   clearAllRoomHistory() {
@@ -326,12 +457,50 @@ class Database {
   }
 
   updateRoomTopic(roomId, topic) {
-    if (this.data.rooms[roomId]) {
-      this.data.rooms[roomId].topic = topic;
+    const key = this._slugifyRoom(roomId);
+    const targetKey = (key && this.data.rooms && this.data.rooms[key])
+      ? key
+      : (this.data.rooms && this.data.rooms[roomId] ? roomId : null);
+    if (targetKey) {
+      this.data.rooms[targetKey].topic = String(topic || '').trim().slice(0, 120);
       this.saveData();
-      return this._sanitizeRoomPublic(this.data.rooms[roomId]);
+      return this._sanitizeRoomPublic(this.data.rooms[targetKey]);
     }
     return null;
+  }
+
+  // --- Whiteboards Collection ---
+  getWhiteboard(boardKey) {
+    if (!boardKey || !this.data.whiteboards) return null;
+    return this.data.whiteboards[boardKey] || null;
+  }
+
+  saveWhiteboard(boardKey, pages) {
+    if (!boardKey || !Array.isArray(pages)) return;
+    if (!this.data.whiteboards) this.data.whiteboards = {};
+    const hasContent = pages.some((p) => p && Array.isArray(p.items) && p.items.length > 0);
+    if (!hasContent) {
+      if (this.data.whiteboards[boardKey]) {
+        delete this.data.whiteboards[boardKey];
+        this.saveData();
+      }
+      return;
+    }
+
+    this.data.whiteboards[boardKey] = {
+      pages,
+      updatedAt: Date.now()
+    };
+
+    // Cap persisted boards at 200 (evict oldest)
+    const keys = Object.keys(this.data.whiteboards);
+    if (keys.length > 200) {
+      keys.sort((a, b) => (this.data.whiteboards[a].updatedAt || 0) - (this.data.whiteboards[b].updatedAt || 0));
+      for (let i = 0; i < keys.length - 200; i++) {
+        delete this.data.whiteboards[keys[i]];
+      }
+    }
+    this.saveData();
   }
 }
 

@@ -8,10 +8,21 @@ const db = require('../database/db');
 
 const SESSION_COOKIE = 'gs_session';
 const STATE_COOKIE = 'gs_oauth_state';
+const ROOM_ACCESS_COOKIE = 'gs_room_access';
 const SESSION_MAX_AGE_SEC = 14 * 24 * 60 * 60; // 14 days
+const ROOM_ACCESS_MAX_AGE_SEC = 12 * 60 * 60; // 12 hours
 
+let _ephemeralDevSecret = null;
 function getSessionSecret() {
-  return process.env.SESSION_SECRET || 'gather_space_dev_session_secret_change_in_prod';
+  const configured = String(process.env.SESSION_SECRET || '').trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET environment variable must be configured in production.');
+  }
+  if (!_ephemeralDevSecret) {
+    _ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return _ephemeralDevSecret;
 }
 
 function getGoogleClientId() {
@@ -61,7 +72,9 @@ function verifySignedPayload(token) {
   if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
-    if (parsed.exp && Date.now() > parsed.exp) return null;
+    if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp) || Date.now() > parsed.exp) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -83,17 +96,44 @@ function setSignedCookie(res, name, payload, maxAgeSec, isSecure) {
   res.setHeader('Set-Cookie', nextList);
 }
 
-function clearCookie(res, name) {
+function clearCookie(res, name, isSecure = false) {
   const prev = res.getHeader('Set-Cookie');
-  const line = `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const attrs = [`${name}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isSecure) attrs.push('Secure');
+  const line = attrs.join('; ');
   const nextList = Array.isArray(prev) ? [...prev, line] : prev ? [prev, line] : [line];
   res.setHeader('Set-Cookie', nextList);
 }
 
+function isTrustedHost(rawHost) {
+  const hostNoPort = String(rawHost || '').split(':')[0].trim().toLowerCase();
+  if (!hostNoPort) return false;
+  if (
+    hostNoPort === 'localhost'
+    || hostNoPort === '127.0.0.1'
+    || /^192\.168\.\d+\.\d+$/.test(hostNoPort)
+    || /^10\.\d+\.\d+\.\d+$/.test(hostNoPort)
+  ) {
+    return true;
+  }
+  const extraHosts = String(process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((s) => {
+      try { return new URL(s.trim()).hostname.toLowerCase(); } catch { return ''; }
+    })
+    .filter(Boolean);
+  return extraHosts.includes(hostNoPort);
+}
+
 function getBaseUrl(req) {
-  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-  const host = (req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000').split(',')[0].trim();
-  return `${proto}://${host}`;
+  const publicBase = String(process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (publicBase) return publicBase;
+
+  const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim().toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
+  const rawHost = (req.headers['x-forwarded-host'] || (typeof req.get === 'function' ? req.get('host') : '') || 'localhost:3000').split(',')[0].trim();
+  const safeHost = isTrustedHost(rawHost) ? rawHost : 'localhost:3000';
+  return `${proto}://${safeHost}`;
 }
 
 function toPublicUser(account) {
@@ -138,8 +178,17 @@ function issueSessionCookie(req, res, account) {
   );
 }
 
+function escapeJsonForInlineScript(value) {
+  return JSON.stringify(value === undefined ? {} : value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\//g, '\\u002f')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function renderPopupResultHtml(ok, payloadOrErr) {
-  const safeData = JSON.stringify(payloadOrErr || {});
+  const safeData = escapeJsonForInlineScript(payloadOrErr || {});
   const targetScript = ok
     ? `if (window.opener && !window.opener.closed) {
          window.opener.postMessage({ type: 'gather-google-auth-success', user: ${safeData} }, window.location.origin);
@@ -217,8 +266,11 @@ function registerAuthRoutes(app) {
     }
   });
 
-  // Offline / Demo Google-style account login (used only when server lacks GOOGLE_CLIENT_ID)
+  // Offline / Demo Google-style account login (disabled when Google Client ID is set unless ALLOW_DEMO_LOGIN=true)
   app.post('/api/auth/login', (req, res) => {
+    if (getGoogleClientId() && process.env.ALLOW_DEMO_LOGIN !== 'true') {
+      return res.status(403).json({ error: 'Demo login is disabled when Google OAuth is configured.' });
+    }
     const body = req.body || {};
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
@@ -283,8 +335,31 @@ function registerAuthRoutes(app) {
     });
   });
 
-  app.post('/api/auth/logout', (_req, res) => {
-    clearCookie(res, SESSION_COOKIE);
+  // Authenticate local Username + Password account registered via /api/auth/register
+  app.post('/api/auth/login-local', (req, res) => {
+    const body = req.body || {};
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '');
+
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Username and password are required.' });
+    }
+
+    const account = db.verifyLocalAccountPassword(username, password);
+    if (!account) {
+      return res.status(401).json({ error: 'Invalid username or password.' });
+    }
+
+    issueSessionCookie(req, res, account);
+    return res.json({
+      authenticated: true,
+      user: toPublicUser(account)
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const isSecure = getBaseUrl(req).startsWith('https://');
+    clearCookie(res, SESSION_COOKIE, isSecure);
     res.json({ authenticated: false, user: null });
   });
 
@@ -317,7 +392,8 @@ function registerAuthRoutes(app) {
       const { code, state } = req.query || {};
       const cookies = parseCookies(req);
       const saved = verifySignedPayload(cookies[STATE_COOKIE]);
-      clearCookie(res, STATE_COOKIE);
+      const isSecure = getBaseUrl(req).startsWith('https://');
+      clearCookie(res, STATE_COOKIE, isSecure);
       if (saved && saved.mode === 'popup') mode = 'popup';
 
       if (!code || !saved || saved.state !== state) {
@@ -349,8 +425,13 @@ function registerAuthRoutes(app) {
         headers: { Authorization: `Bearer ${tokenData.access_token}` }
       });
       const profile = await infoRes.json();
+      if (!infoRes.ok || !profile || !profile.sub) {
+        return mode === 'popup'
+          ? res.status(401).send(renderPopupResultHtml(false, 'Không lấy được thông tin tài khoản Google hợp lệ.'))
+          : res.redirect('/?auth_error=google_userinfo');
+      }
       const account = db.upsertGoogleAccount({
-        sub: profile.sub || '',
+        sub: String(profile.sub),
         email: profile.email || '',
         name: profile.name || profile.given_name || profile.email,
         givenName: profile.given_name || '',
@@ -381,8 +462,109 @@ function getSessionFromCookieHeader(cookieHeader) {
   const session = verifySignedPayload(cookies[SESSION_COOKIE]);
   if (!session) return null;
   const dbAccount = session.accountKey ? db.getAccountByKey(session.accountKey) : null;
-  return dbAccount ? toPublicUser(dbAccount) : toPublicUser(session);
+  const publicUser = dbAccount ? toPublicUser(dbAccount) : toPublicUser(session);
+  if (publicUser) {
+    publicUser.accountKey = (dbAccount && dbAccount.key) || session.accountKey || session.id || '';
+  }
+  return publicUser;
+}
+
+function getSessionFromRequest(req) {
+  const cookieHeader = (req && req.headers && req.headers.cookie) || '';
+  return getSessionFromCookieHeader(cookieHeader);
+}
+
+function getUnlockedRoomsFromCookieHeader(cookieHeader) {
+  const cookies = parseCookies({ headers: { cookie: cookieHeader || '' } });
+  const parsed = verifySignedPayload(cookies[ROOM_ACCESS_COOKIE]);
+  const set = new Set();
+  if (!parsed || !parsed.rooms || typeof parsed.rooms !== 'object') return set;
+  const now = Date.now();
+  for (const [slug, exp] of Object.entries(parsed.rooms)) {
+    if (typeof exp === 'number' && exp > now) {
+      set.add(slug);
+    }
+  }
+  return set;
+}
+
+function issueRoomAccessCookie(req, res, slug) {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!cleanSlug) return;
+  const cookies = parseCookies(req);
+  const existing = verifySignedPayload(cookies[ROOM_ACCESS_COOKIE]);
+  const now = Date.now();
+  const nextRooms = {};
+  if (existing && existing.rooms && typeof existing.rooms === 'object') {
+    for (const [k, exp] of Object.entries(existing.rooms)) {
+      if (typeof exp === 'number' && exp > now) {
+        nextRooms[k] = exp;
+      }
+    }
+  }
+  nextRooms[cleanSlug] = now + ROOM_ACCESS_MAX_AGE_SEC * 1000;
+  const isSecure = getBaseUrl(req).startsWith('https://');
+  setSignedCookie(
+    res,
+    ROOM_ACCESS_COOKIE,
+    { rooms: nextRooms, exp: now + ROOM_ACCESS_MAX_AGE_SEC * 1000 },
+    ROOM_ACCESS_MAX_AGE_SEC,
+    isSecure
+  );
+}
+
+function createRoomAccessToken(slug) {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!cleanSlug) return '';
+  return signPayload({
+    type: 'room_access',
+    slug: cleanSlug,
+    exp: Date.now() + ROOM_ACCESS_MAX_AGE_SEC * 1000
+  });
+}
+
+function verifyRoomAccessToken(token, slug) {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!token || !cleanSlug) return false;
+  const payload = verifySignedPayload(token);
+  return Boolean(payload && payload.type === 'room_access' && payload.slug === cleanSlug && payload.exp && Date.now() <= payload.exp);
+}
+
+function isRoomAccessAuthorized(socket, roomMeta, payload = {}, database = db) {
+  if (!roomMeta || roomMeta.privacy !== 'locked') return true;
+  const slug = String(roomMeta.slug || roomMeta.id || '').trim().toLowerCase();
+  const authUser = socket && socket.data ? socket.data.authUser : null;
+  if (authUser && roomMeta.ownerKey && authUser.accountKey === roomMeta.ownerKey) {
+    return true;
+  }
+  const unlockedSet = socket && socket.data ? socket.data.unlockedRooms : null;
+  if (unlockedSet && slug && unlockedSet.has(slug)) {
+    return true;
+  }
+  const token = payload && typeof payload.roomAccessToken === 'string' ? payload.roomAccessToken : '';
+  if (token && verifyRoomAccessToken(token, slug)) {
+    if (unlockedSet && slug) unlockedSet.add(slug);
+    return true;
+  }
+  const passcode = payload && typeof payload.passcode === 'string' ? payload.passcode : '';
+  if (passcode && database && typeof database.verifyRoomPasscode === 'function') {
+    const check = database.verifyRoomPasscode(slug, passcode);
+    if (check && check.valid) {
+      if (unlockedSet && slug) unlockedSet.add(slug);
+      return true;
+    }
+  }
+  return false;
 }
 
 registerAuthRoutes.getSessionFromCookieHeader = getSessionFromCookieHeader;
+registerAuthRoutes.getSessionFromRequest = getSessionFromRequest;
+registerAuthRoutes.getUnlockedRoomsFromCookieHeader = getUnlockedRoomsFromCookieHeader;
+registerAuthRoutes.issueRoomAccessCookie = issueRoomAccessCookie;
+registerAuthRoutes.createRoomAccessToken = createRoomAccessToken;
+registerAuthRoutes.verifyRoomAccessToken = verifyRoomAccessToken;
+registerAuthRoutes.isRoomAccessAuthorized = isRoomAccessAuthorized;
+registerAuthRoutes.signPayload = signPayload;
+registerAuthRoutes.verifySignedPayload = verifySignedPayload;
+registerAuthRoutes.renderPopupResultHtml = renderPopupResultHtml;
 module.exports = registerAuthRoutes;

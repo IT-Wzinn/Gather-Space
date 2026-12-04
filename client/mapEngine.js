@@ -35,6 +35,20 @@ class MapEngine {
     this.ctx = this.canvas.getContext('2d');
     this.minimapCanvas = document.getElementById('minimapCanvas');
     this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.viewWidth = 0;
+    this.viewHeight = 0;
+    this._rafId = null;
+    this._mapAssetsRequested = false;
+    this._minimapBgCanvas = null;
+    this._dustSprites = null;
+    this._domRefs = {
+      officeView: document.getElementById('officeView'),
+      userNameInput: document.getElementById('userNameInput'),
+      officeVideo: document.getElementById('officeWebcamStream'),
+      localCallVideo: document.getElementById('localCallVideo'),
+      webcamVideo: document.getElementById('webcamVideo')
+    };
 
     // Map Dimensions (134 x 110 tiles at 32px = 4288 x 3520)
     this.mapWidth = 4288;
@@ -62,6 +76,7 @@ class MapEngine {
         }
       });
     }
+    this.buildCollisionGrid();
 
     // Live Ambient Animations & Day/Sunset/Night Lighting
     this.ambientEffects = window.AmbientEffectsSystem
@@ -197,15 +212,54 @@ class MapEngine {
     this.init();
   }
 
+  ensureMapAssetsLoaded() {
+    if (this._mapAssetsRequested) return;
+    this._mapAssetsRequested = true;
+    this.mapImage.onload = () => {
+      this.mapLoaded = true;
+      this.buildMinimapCache();
+    };
+    this.mapImage.src = 'assets/office_master_blueprint.png';
+  }
+
+  buildMinimapCache() {
+    if (!this.minimapCanvas || !this.mapLoaded) return;
+    const mw = this.minimapCanvas.width;
+    const mh = this.minimapCanvas.height;
+    if (!mw || !mh) return;
+    const off = document.createElement('canvas');
+    off.width = mw;
+    off.height = mh;
+    const octx = off.getContext('2d');
+    octx.drawImage(this.mapImage, 0, 0, mw, mh);
+    octx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+    octx.fillRect(0, 0, mw, mh);
+    this._minimapBgCanvas = off;
+  }
+
+  isRenderActive() {
+    if (document.visibilityState === 'hidden') return false;
+    const ov = this._domRefs ? this._domRefs.officeView : document.getElementById('officeView');
+    return Boolean(ov && !ov.classList.contains('hidden'));
+  }
+
+  resumeLoop() {
+    if (!this.isRenderActive()) return;
+    this.ensureMapAssetsLoaded();
+    if (!this._rafId) {
+      this.lastTime = performance.now();
+      this._rafId = requestAnimationFrame((t) => this.loop(t));
+    }
+  }
+
   init() {
     this.resizeCanvas();
     window.addEventListener('resize', () => this.resizeCanvas());
-
-    // Load assets
-    this.mapImage.src = 'assets/office_master_blueprint.png';
-    this.mapImage.onload = () => {
-      this.mapLoaded = true;
-    };
+    document.addEventListener('visibilitychange', () => {
+      if (this.isRenderActive()) {
+        this.resumeLoop();
+      }
+    });
 
     this.playerSheet.src = 'assets/player_spritesheet.png';
     this.playerSheet.onload = () => {
@@ -215,9 +269,10 @@ class MapEngine {
     // Setup Event Listeners
     this.setupControls();
 
-    // Start Loop
-    this.lastTime = performance.now();
-    requestAnimationFrame((t) => this.loop(t));
+    // Lazy-load map blueprint & start loop only when officeView is active
+    if (this.isRenderActive()) {
+      this.resumeLoop();
+    }
   }
 
   setPlayerCharacter(spritePath) {
@@ -435,15 +490,19 @@ class MapEngine {
   }
 
   resizeCanvas() {
-    if (!this.canvas) return;
+    if (!this.canvas || !this.canvas.parentElement) return;
     const rect = this.canvas.parentElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    this.canvas.width = rect.width;
-    this.canvas.height = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = dpr;
+    this.viewWidth = rect.width;
+    this.viewHeight = rect.height;
+    this.canvas.width = Math.round(rect.width * dpr);
+    this.canvas.height = Math.round(rect.height * dpr);
 
     // Minimum Cover Zoom: map always completely covers the screen with zero black borders
-    const coverZoom = Math.max(this.canvas.width / this.mapWidth, this.canvas.height / this.mapHeight);
+    const coverZoom = Math.max(this.viewWidth / this.mapWidth, this.viewHeight / this.mapHeight);
     this.camera.minZoom = coverZoom;
 
     if (!this.initializedZoom) {
@@ -451,7 +510,7 @@ class MapEngine {
       const spawnRoom = ROOMS_DATA.find(r => r.id === 'reception');
       const roomW = spawnRoom ? spawnRoom.w * 32 : 736;
       const roomH = spawnRoom ? spawnRoom.h * 32 : 576;
-      const fitRoomZoom = Math.min(this.canvas.width / (roomW + 110), this.canvas.height / (roomH + 145));
+      const fitRoomZoom = Math.min(this.viewWidth / (roomW + 110), this.viewHeight / (roomH + 145));
       this.camera.zoom = Math.max(coverZoom, Math.min(1.5, fitRoomZoom));
       this.camera.x = this.player ? this.player.x : (spawnRoom ? (spawnRoom.x + spawnRoom.w / 2) * 32 : 1728);
       this.camera.y = this.player ? this.player.y : (spawnRoom ? (spawnRoom.y + spawnRoom.h / 2) * 32 : 2144);
@@ -469,16 +528,18 @@ class MapEngine {
 
   clampCamera() {
     if (!this.canvas) return;
-    const halfW = (this.canvas.width / 2) / this.camera.zoom;
-    const halfH = (this.canvas.height / 2) / this.camera.zoom;
+    const vw = this.viewWidth || this.canvas.width;
+    const vh = this.viewHeight || this.canvas.height;
+    const halfW = (vw / 2) / this.camera.zoom;
+    const halfH = (vh / 2) / this.camera.zoom;
 
-    if (this.mapWidth * this.camera.zoom <= this.canvas.width) {
+    if (this.mapWidth * this.camera.zoom <= vw) {
       this.camera.x = this.mapWidth / 2;
     } else {
       this.camera.x = Math.max(halfW, Math.min(this.mapWidth - halfW, this.camera.x));
     }
 
-    if (this.mapHeight * this.camera.zoom <= this.canvas.height) {
+    if (this.mapHeight * this.camera.zoom <= vh) {
       this.camera.y = this.mapHeight / 2;
     } else {
       this.camera.y = Math.max(halfH, Math.min(this.mapHeight - halfH, this.camera.y));
@@ -547,8 +608,10 @@ class MapEngine {
       if (isInside) {
         const screenX = e.clientX - rect.left;
         const screenY = e.clientY - rect.top;
-        const worldX = (screenX - this.canvas.width / 2) / this.camera.zoom + this.camera.x;
-        const worldY = (screenY - this.canvas.height / 2) / this.camera.zoom + this.camera.y;
+        const vw = this.viewWidth || rect.width;
+        const vh = this.viewHeight || rect.height;
+        const worldX = (screenX - vw / 2) / this.camera.zoom + this.camera.x;
+        const worldY = (screenY - vh / 2) / this.camera.zoom + this.camera.y;
         const tileX = Math.floor(worldX / 32) * 32;
         const tileY = Math.floor(worldY / 32) * 32;
         this.hoverTile = { x: tileX, y: tileY, worldX, worldY };
@@ -610,8 +673,10 @@ class MapEngine {
           ) {
             const screenX = e.clientX - rect.left;
             const screenY = e.clientY - rect.top;
-            const worldX = (screenX - this.canvas.width / 2) / this.camera.zoom + this.camera.x;
-            const worldY = (screenY - this.canvas.height / 2) / this.camera.zoom + this.camera.y;
+            const vw = this.viewWidth || rect.width;
+            const vh = this.viewHeight || rect.height;
+            const worldX = (screenX - vw / 2) / this.camera.zoom + this.camera.x;
+            const worldY = (screenY - vh / 2) / this.camera.zoom + this.camera.y;
 
             // Check if user clicked on a player character (sprite, nametag, or proximity)
             const clickedRemotePlayer = this.findPlayerAt(worldX, worldY);
@@ -750,8 +815,10 @@ class MapEngine {
       const rect = this.canvas.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
-      const worldX = (screenX - this.canvas.width / 2) / this.camera.zoom + this.camera.x;
-      const worldY = (screenY - this.canvas.height / 2) / this.camera.zoom + this.camera.y;
+      const vw = this.viewWidth || rect.width;
+      const vh = this.viewHeight || rect.height;
+      const worldX = (screenX - vw / 2) / this.camera.zoom + this.camera.x;
+      const worldY = (screenY - vh / 2) / this.camera.zoom + this.camera.y;
 
       const clickedRemotePlayer = this.findPlayerAt(worldX, worldY);
       if (clickedRemotePlayer) {
@@ -884,8 +951,10 @@ class MapEngine {
             ) {
               const screenX = t.clientX - rect.left;
               const screenY = t.clientY - rect.top;
-              const worldX = (screenX - this.canvas.width / 2) / this.camera.zoom + this.camera.x;
-              const worldY = (screenY - this.canvas.height / 2) / this.camera.zoom + this.camera.y;
+              const vw = this.viewWidth || rect.width;
+              const vh = this.viewHeight || rect.height;
+              const worldX = (screenX - vw / 2) / this.camera.zoom + this.camera.x;
+              const worldY = (screenY - vh / 2) / this.camera.zoom + this.camera.y;
 
               // Check if tapped on a player character
               const clickedRemotePlayer = this.findPlayerAt(worldX, worldY);
@@ -1522,6 +1591,33 @@ class MapEngine {
     }
 
     this.collisionBoxes = boxes;
+    this.buildCollisionGrid();
+  }
+
+  buildCollisionGrid() {
+    const cellSize = 128;
+    const grid = new Map();
+    const boxes = this.collisionBoxes || [];
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const cx0 = Math.floor(b.minX / cellSize);
+      const cx1 = Math.floor(b.maxX / cellSize);
+      const cy0 = Math.floor(b.minY / cellSize);
+      const cy1 = Math.floor(b.maxY / cellSize);
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const key = `${cx},${cy}`;
+          let cell = grid.get(key);
+          if (!cell) {
+            cell = [];
+            grid.set(key, cell);
+          }
+          cell.push(b);
+        }
+      }
+    }
+    this._collisionCellSize = cellSize;
+    this._collisionGrid = grid;
   }
 
   checkCollision(px, py) {
@@ -1531,6 +1627,27 @@ class MapEngine {
     const pMaxX = px + hw;
     const pMinY = py - hh;
     const pMaxY = py + hh;
+
+    if (this._collisionGrid) {
+      const cs = this._collisionCellSize || 128;
+      const cx0 = Math.floor(pMinX / cs);
+      const cx1 = Math.floor(pMaxX / cs);
+      const cy0 = Math.floor(pMinY / cs);
+      const cy1 = Math.floor(pMaxY / cs);
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const cell = this._collisionGrid.get(`${cx},${cy}`);
+          if (!cell) continue;
+          for (let i = 0; i < cell.length; i++) {
+            const b = cell[i];
+            if (pMaxX > b.minX && pMinX < b.maxX && pMaxY > b.minY && pMinY < b.maxY) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    }
 
     const boxes = this.collisionBoxes;
     for (let i = 0; i < boxes.length; i++) {
@@ -2062,7 +2179,9 @@ class MapEngine {
 
   setZoom(val) {
     if (this.canvas) {
-      const coverZoom = Math.max(this.canvas.width / this.mapWidth, this.canvas.height / this.mapHeight);
+      const vw = this.viewWidth || this.canvas.width;
+      const vh = this.viewHeight || this.canvas.height;
+      const coverZoom = Math.max(vw / this.mapWidth, vh / this.mapHeight);
       this.camera.minZoom = coverZoom;
     }
     this.camera.zoom = Math.max(this.camera.minZoom, Math.min(this.camera.maxZoom, val));
@@ -2114,8 +2233,8 @@ class MapEngine {
     const dtClamped = Math.min(Math.max(dt || 16.6667, 4), 50);
     const frameScale = dtClamped / 16.6667;
 
-    // Update player name from global input
-    const nameInput = document.getElementById('userNameInput');
+    // Update player name from cached input ref
+    const nameInput = this._domRefs ? this._domRefs.userNameInput : document.getElementById('userNameInput');
     if (nameInput && nameInput.value.trim()) {
       this.player.name = nameInput.value.trim();
     }
@@ -2748,6 +2867,35 @@ class MapEngine {
     }
   }
 
+  _getDustSprite(variant) {
+    if (!this._dustSprites) {
+      this._dustSprites = [0, 1].map((v) => {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 64;
+        const gctx = c.getContext('2d');
+        const grad = gctx.createRadialGradient(24, 24, 1, 32, 32, 30);
+        if (v === 0) {
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.40, '#f2ebe0');
+          grad.addColorStop(0.78, '#ded4c3');
+          grad.addColorStop(1, 'rgba(190, 178, 162, 0)');
+        } else {
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.40, '#ece5d8');
+          grad.addColorStop(0.78, '#d5caa0');
+          grad.addColorStop(1, 'rgba(180, 168, 150, 0)');
+        }
+        gctx.fillStyle = grad;
+        gctx.beginPath();
+        gctx.arc(32, 32, 30, 0, Math.PI * 2);
+        gctx.fill();
+        return c;
+      });
+    }
+    return this._dustSprites[variant === 0 ? 0 : 1];
+  }
+
   renderDustParticles(ctx) {
     if (!this.dustParticles || this.dustParticles.length === 0) return;
 
@@ -2757,62 +2905,24 @@ class MapEngine {
         const progress = p.age / p.life;
         if (progress >= 1.0) continue;
 
-        // Expand puff as it lifts and dissipates
         const radius = p.baseRadius * (0.85 + progress * 1.45);
         const subRadius = radius * (p.subRadiusScale || 0.7);
-
-        // Smooth opacity curve: rapid rise, then fade out
-        let alpha = 0;
-        if (progress < 0.14) {
-          alpha = (progress / 0.14) * 0.85;
-        } else {
-          alpha = (1.0 - progress) * 0.85;
-        }
+        const alpha = progress < 0.14 ? (progress / 0.14) * 0.85 : (1.0 - progress) * 0.85;
 
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
-        // 1. Subtle soft ambient shadow underneath cloudlet to contrast on light floors
         ctx.fillStyle = 'rgba(100, 90, 78, 0.22)';
         ctx.beginPath();
         ctx.ellipse(p.x, p.y + radius * 0.35, radius * 1.05, radius * 0.48, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 2. Main Stylized 2.5D Soft Dust Cloudlet
-        const grad = ctx.createRadialGradient(
-          p.x - radius * 0.25,
-          p.y - radius * 0.25,
-          0.5,
-          p.x,
-          p.y,
-          radius
-        );
+        const sprite = this._getDustSprite(p.colorVariant);
+        ctx.drawImage(sprite, p.x - radius, p.y - radius * 0.78, radius * 2, radius * 1.56);
 
-        if (p.colorVariant === 0) {
-          grad.addColorStop(0, '#ffffff'); // bright soft crest
-          grad.addColorStop(0.40, '#f2ebe0'); // creamy puff
-          grad.addColorStop(0.78, '#ded4c3'); // warm soft dust
-          grad.addColorStop(1, 'rgba(190, 178, 162, 0)');
-        } else {
-          grad.addColorStop(0, '#ffffff');
-          grad.addColorStop(0.40, '#ece5d8');
-          grad.addColorStop(0.78, '#d5caa0');
-          grad.addColorStop(1, 'rgba(180, 168, 150, 0)');
-        }
-
-        ctx.fillStyle = grad;
-
-        // Draw primary lobe
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y, radius, radius * 0.78, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Draw secondary connected lobe to create authentic fluffy cartoon dust puff
         const subX = p.x + p.subOffsetX * (1 + progress * 0.5);
         const subY = p.y + p.subOffsetY * (1 + progress * 0.5);
-        ctx.beginPath();
-        ctx.ellipse(subX, subY, subRadius, subRadius * 0.75, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.drawImage(sprite, subX - subRadius, subY - subRadius * 0.75, subRadius * 2, subRadius * 1.5);
 
         ctx.restore();
       }
@@ -2903,8 +3013,10 @@ class MapEngine {
     if (!this.doors || this.doors.length === 0) return;
 
     // Viewport Frustum Culling
-    const halfViewW = (this.canvas.width / 2) / (this.camera.zoom || 1.0) + 120;
-    const halfViewH = (this.canvas.height / 2) / (this.camera.zoom || 1.0) + 120;
+    const vw = this.viewWidth || this.canvas.width;
+    const vh = this.viewHeight || this.canvas.height;
+    const halfViewW = (vw / 2) / (this.camera.zoom || 1.0) + 120;
+    const halfViewH = (vh / 2) / (this.camera.zoom || 1.0) + 120;
     const viewLeft = this.camera.x - halfViewW;
     const viewRight = this.camera.x + halfViewW;
     const viewTop = this.camera.y - halfViewH;
@@ -3475,8 +3587,10 @@ class MapEngine {
 
   render() {
     const ctx = this.ctx;
-    const w = this.canvas.width;
-    const h = this.canvas.height;
+    const w = this.viewWidth || this.canvas.width;
+    const h = this.viewHeight || this.canvas.height;
+    const dpr = this.dpr || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Clear canvas with repeating grass texture - NEVER BLACK BACKGROUND!
     if (this.grassPattern) {
@@ -3494,16 +3608,7 @@ class MapEngine {
     ctx.scale(this.camera.zoom, this.camera.zoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 1. Draw Master Map Blueprint Image
-    if (this.mapLoaded) {
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(this.mapImage, 0, 0, this.mapWidth, this.mapHeight);
-    } else {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, 0, this.mapWidth, this.mapHeight);
-    }
-
-    // Compute world viewport bounds once for culled ambient layers
+    // Compute world viewport bounds once for culled map + ambient layers
     const halfViewW = (w / 2) / (this.camera.zoom || 1);
     const halfViewH = (h / 2) / (this.camera.zoom || 1);
     const worldView = {
@@ -3512,6 +3617,23 @@ class MapEngine {
       top: this.camera.y - halfViewH,
       bottom: this.camera.y + halfViewH
     };
+
+    // 1. Draw Master Map Blueprint Image (cropped to visible viewport)
+    if (this.mapLoaded) {
+      ctx.imageSmoothingEnabled = false;
+      const sx = Math.max(0, Math.floor(worldView.left));
+      const sy = Math.max(0, Math.floor(worldView.top));
+      const ex = Math.min(this.mapWidth, Math.ceil(worldView.right));
+      const ey = Math.min(this.mapHeight, Math.ceil(worldView.bottom));
+      const sw = ex - sx;
+      const sh = ey - sy;
+      if (sw > 0 && sh > 0) {
+        ctx.drawImage(this.mapImage, sx, sy, sw, sh, sx, sy, sw, sh);
+      }
+    } else {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, this.mapWidth, this.mapHeight);
+    }
 
     // 1.2 Animated Water Surfaces, Fountains, Koi, Aquarium, Hearth & Live Screens
     if (this.ambientEffects) {
@@ -3690,8 +3812,10 @@ class MapEngine {
     // 3 & 4. Depth-sort Companion Tables & Characters along Y-axis (2.5D top-down overlap)
     const drawEntities = [];
     if (this.seatingSystem && this.seatingSystem.tables) {
-      const halfW = (this.canvas.width / 2) / (this.camera.zoom || 1) + 140;
-      const halfH = (this.canvas.height / 2) / (this.camera.zoom || 1) + 140;
+      const vw = this.viewWidth || this.canvas.width;
+      const vh = this.viewHeight || this.canvas.height;
+      const halfW = (vw / 2) / (this.camera.zoom || 1) + 140;
+      const halfH = (vh / 2) / (this.camera.zoom || 1) + 140;
       const vL = this.camera.x - halfW, vR = this.camera.x + halfW;
       const vT = this.camera.y - halfH, vB = this.camera.y + halfH;
       for (const tbl of this.seatingSystem.tables) {
@@ -4466,9 +4590,9 @@ class MapEngine {
         v = externalVideoEl;
       }
     } else {
-      const officeVideo = document.getElementById('officeWebcamStream');
-      const localCardVideo = document.getElementById('localCallVideo');
-      const prejoinVideo = document.getElementById('webcamVideo');
+      const officeVideo = this._domRefs ? this._domRefs.officeVideo : document.getElementById('officeWebcamStream');
+      const localCardVideo = this._domRefs ? this._domRefs.localCallVideo : document.getElementById('localCallVideo');
+      const prejoinVideo = this._domRefs ? this._domRefs.webcamVideo : document.getElementById('webcamVideo');
       if (officeVideo && officeVideo.srcObject && officeVideo.paused) {
         officeVideo.play().catch(() => {});
       }
@@ -4573,23 +4697,28 @@ class MapEngine {
 
     mctx.clearRect(0, 0, mw, mh);
 
-    // Draw blueprint thumbnail
-    if (this.mapLoaded) {
-      mctx.drawImage(this.mapImage, 0, 0, mw, mh);
+    // Draw cached static blueprint + tint thumbnail
+    if (this._minimapBgCanvas) {
+      mctx.drawImage(this._minimapBgCanvas, 0, 0);
+    } else if (this.mapLoaded) {
+      this.buildMinimapCache();
+      if (this._minimapBgCanvas) {
+        mctx.drawImage(this._minimapBgCanvas, 0, 0);
+      }
     } else {
       mctx.fillStyle = '#1e293b';
       mctx.fillRect(0, 0, mw, mh);
+      mctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      mctx.fillRect(0, 0, mw, mh);
     }
 
-    // Overlay dark tint
-    mctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-    mctx.fillRect(0, 0, mw, mh);
-
     // Camera Viewport bounds box
-    const camLeft = (this.camera.x - (this.canvas.width / 2) / this.camera.zoom) / this.mapWidth * mw;
-    const camTop = (this.camera.y - (this.canvas.height / 2) / this.camera.zoom) / this.mapHeight * mh;
-    const camW = (this.canvas.width / this.camera.zoom) / this.mapWidth * mw;
-    const camH = (this.canvas.height / this.camera.zoom) / this.mapHeight * mh;
+    const vw = this.viewWidth || this.canvas.width;
+    const vh = this.viewHeight || this.canvas.height;
+    const camLeft = (this.camera.x - (vw / 2) / this.camera.zoom) / this.mapWidth * mw;
+    const camTop = (this.camera.y - (vh / 2) / this.camera.zoom) / this.mapHeight * mh;
+    const camW = (vw / this.camera.zoom) / this.mapWidth * mw;
+    const camH = (vh / this.camera.zoom) / this.mapHeight * mh;
 
     mctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
     mctx.lineWidth = 1;
@@ -4672,13 +4801,17 @@ class MapEngine {
   }
 
   loop(currentTime) {
+    if (!this.isRenderActive()) {
+      this._rafId = null;
+      return;
+    }
     const dt = currentTime - this.lastTime;
     this.lastTime = currentTime;
 
     this.update(dt);
     this.render();
 
-    requestAnimationFrame((t) => this.loop(t));
+    this._rafId = requestAnimationFrame((t) => this.loop(t));
   }
 }
 

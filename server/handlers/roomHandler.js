@@ -1,19 +1,53 @@
 // server/handlers/roomHandler.js
 // Quản lý Phân nhóm Room (Application-Layer Multicast) và trạng thái thảm họp
 const signalHandler = require('./signalHandler');
+const db = require('../database/db');
+const registerAuthRoutes = require('./authHandler');
+const { getSocketRateLimiter } = require('../core/rateLimiter');
 
 function registerRoomHandlers(io, socket, worldState) {
+  const limiter = getSocketRateLimiter(socket);
+
   /**
    * Sự kiện ROOM_JOIN: Khi nhân vật bước vào bounding box của một phòng
    * Payload: { roomId: string, roomName: string }
    */
   socket.on('ROOM_JOIN', (payload) => {
-    if (!payload || !payload.roomId) return;
+    if (!payload || typeof payload.roomId !== 'string' || !payload.roomId.trim()) return;
+    if (!limiter.allow('room', { windowMs: 5000, max: 25 })) return;
 
-    const roomId = payload.roomId;
+    const roomId = payload.roomId.trim().slice(0, 64);
+    if (!/^[a-zA-Z0-9_-]+$/.test(roomId)) return;
     const player = worldState.getPlayer(socket.id);
-    const spaceId = (player && player.spaceId) || 'default-office';
+    if (!player) return;
+
+    const spaceId = player.spaceId || 'default-office';
     const roomChannel = `space_${spaceId}_room_${roomId}`;
+
+    // Verify locked room & capacity if the target roomId or spaceId has custom DB rules
+    const targetRoomMeta = db.getRoomRaw(roomId) || db.getRoomRaw(spaceId);
+    if (targetRoomMeta && targetRoomMeta.privacy === 'locked') {
+      const authorized = registerAuthRoutes.isRoomAccessAuthorized(socket, targetRoomMeta, payload, db);
+      if (!authorized) {
+        socket.emit('PROXIMITY_LOCKED_NOTICE', {
+          message: '🔒 Phòng này đang được khóa bằng mật mã.'
+        });
+        return;
+      }
+    }
+
+    const maxCap = targetRoomMeta && Number(targetRoomMeta.maxParticipants);
+    if (maxCap > 0) {
+      const existingInRoom = worldState.getAllPlayers().filter(
+        p => p.currentRoom === roomId && (p.spaceId || 'default-office') === spaceId && p.id !== socket.id && !p.isNpc
+      ).length;
+      if (existingInRoom >= maxCap) {
+        socket.emit('PROXIMITY_LOCKED_NOTICE', {
+          message: `🔒 Phòng đã đạt giới hạn tối đa ${maxCap} thành viên.`
+        });
+        return;
+      }
+    }
 
     // Rời phòng cũ nếu đang ở phòng khác
     if (player && player.currentRoom && player.currentRoom !== roomId) {
@@ -70,15 +104,17 @@ function registerRoomHandlers(io, socket, worldState) {
    * Payload: { roomId: string }
    */
   socket.on('ROOM_LEAVE', (payload) => {
-    if (!payload || !payload.roomId) return;
+    if (!payload || typeof payload.roomId !== 'string' || !payload.roomId.trim()) return;
+    if (!limiter.allow('room', { windowMs: 5000, max: 25 })) return;
 
-    const roomId = payload.roomId;
+    const roomId = payload.roomId.trim().slice(0, 64);
     const player = worldState.getPlayer(socket.id);
-    const spaceId = (player && player.spaceId) || 'default-office';
+    if (!player) return;
+    const spaceId = player.spaceId || 'default-office';
     const roomChannel = `space_${spaceId}_room_${roomId}`;
 
     socket.leave(roomChannel);
-    if (player && player.currentRoom === roomId) {
+    if (player.currentRoom === roomId) {
       player.currentRoom = null;
     }
 

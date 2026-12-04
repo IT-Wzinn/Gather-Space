@@ -14,46 +14,120 @@ const registerRoomHandlers = require('./handlers/roomHandler');
 const registerSignalHandlers = require('./handlers/signalHandler');
 const registerWhiteboardHandlers = require('./handlers/whiteboardHandler');
 const registerAuthRoutes = require('./handlers/authHandler');
+const { createHttpRateLimiter } = require('./core/rateLimiter');
 const npcManager = require('./npcManager');
 
 const app = express();
 app.set('trust proxy', 1);
 const server = http.createServer(app);
 
-// Configure Socket.io with CORS & Heartbeat Ping/Pong 5s
+function buildCorsOriginChecker() {
+  const configured = String(process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return function corsOrigin(origin, callback) {
+    if (!origin) return callback(null, true);
+    if (configured.length > 0) {
+      return callback(null, configured.includes(origin));
+    }
+    try {
+      const parsed = new URL(origin);
+      const host = parsed.hostname;
+      if (
+        host === 'localhost'
+        || host === '127.0.0.1'
+        || /^192\.168\.\d+\.\d+$/.test(host)
+        || /^10\.\d+\.\d+\.\d+$/.test(host)
+      ) {
+        return callback(null, true);
+      }
+    } catch (_) {}
+    return callback(null, false);
+  };
+}
+
+const corsOriginChecker = buildCorsOriginChecker();
+
+// Configure Socket.io with CORS whitelist & Heartbeat Ping/Pong 5s
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: corsOriginChecker,
+    methods: ['GET', 'POST'],
+    credentials: true
   },
-  maxHttpBufferSize: 10e6, // Support crisp high-res pasted whiteboard images cleanly
+  maxHttpBufferSize: 5e6, // Support pasted whiteboard images up to 3.5MB while bounding payload size
   pingInterval: 5000, // 5s Heartbeat Ping
   pingTimeout: 5000    // 5s Heartbeat Timeout (Silent Disconnect Detection)
 });
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: corsOriginChecker, credentials: true }));
 app.use(express.json());
+
+// HTTP Rate limiters for sensitive auth & room verification routes
+const authRateLimiter = createHttpRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Too many authentication attempts. Please wait a minute and try again.'
+});
+const roomVerifyRateLimiter = createHttpRateLimiter({
+  windowMs: 60 * 1000,
+  max: 15,
+  message: 'Too many passcode attempts. Please wait a minute and try again.'
+});
+app.use('/api/auth', authRateLimiter);
+app.use('/auth/google', authRateLimiter);
+app.use('/api/rooms/:slug/verify', roomVerifyRateLimiter);
 
 // Serve static frontend files from client directory and local Three.js vendor bundle
 const CLIENT_DIR = path.join(__dirname, '../client');
 app.use('/vendor/three', express.static(path.join(__dirname, '../node_modules/three')));
 app.use(express.static(CLIENT_DIR));
 
-// Basic API route for health check
-app.get('/api/health', (req, res) => {
+// Basic API route for health check (aggregate status only, no PII or coordinates)
+app.get('/api/health', (_req, res) => {
   res.json({
     status: 'online',
     project: 'Gather Space',
     onlineCount: worldState.getOnlineCount(),
-    players: worldState.getAllPlayers(),
     timestamp: new Date().toISOString()
   });
 });
 
+// WebRTC ICE/STUN/TURN configuration endpoint
+app.get('/api/rtc-config', (_req, res) => {
+  const iceServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
+  ];
+  const turnUrls = String(process.env.TURN_URLS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (turnUrls.length > 0) {
+    const turnServer = { urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls };
+    if (process.env.TURN_USERNAME) turnServer.username = String(process.env.TURN_USERNAME);
+    if (process.env.TURN_CREDENTIAL) turnServer.credential = String(process.env.TURN_CREDENTIAL);
+    iceServers.push(turnServer);
+  }
+  res.json({ status: 'ok', iceServers });
+});
+
+function requireAuthSession(req, res, next) {
+  const authUser = registerAuthRoutes.getSessionFromRequest(req);
+  if (!authUser) {
+    return res.status(401).json({ status: 'error', message: 'Authentication required. Please sign in first.' });
+  }
+  req.authUser = authUser;
+  return next();
+}
+
 // REST API routes for persistent data (Phase 5)
 app.get('/api/chat-history', (req, res) => {
-  const limit = parseInt(req.query.limit) || 50;
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
   const spaceId = String(req.query.spaceId || 'default-office').trim() || 'default-office';
   res.json({
     status: 'ok',
@@ -61,7 +135,7 @@ app.get('/api/chat-history', (req, res) => {
   });
 });
 
-app.get('/api/rooms', (req, res) => {
+app.get('/api/rooms', (_req, res) => {
   res.json({
     status: 'ok',
     rooms: db.getRooms()
@@ -76,22 +150,58 @@ app.get('/api/rooms/:slug', (req, res) => {
   return res.json({ status: 'ok', room });
 });
 
-app.post('/api/rooms', (req, res) => {
+app.post('/api/rooms', requireAuthSession, (req, res) => {
   const body = req.body || {};
   const name = String(body.name || '').trim();
   if (!name) {
     return res.status(400).json({ status: 'error', message: 'Room name is required.' });
   }
+  if (body.existingSlug) {
+    const existing = db.getRoomRaw(body.existingSlug);
+    if (existing) {
+      const isOwner = Boolean(existing.ownerKey && req.authUser.accountKey && existing.ownerKey === req.authUser.accountKey);
+      if (!isOwner) {
+        return res.status(403).json({ status: 'error', message: 'You do not have permission to overwrite this room.' });
+      }
+    }
+  }
   if (body.privacy === 'locked' && !String(body.passcode || '').trim() && !body.existingSlug) {
     return res.status(400).json({ status: 'error', message: 'Passcode is required for a locked room.' });
   }
-  const room = db.createRoom(body);
-  return res.status(201).json({ status: 'ok', room });
+  const room = db.createRoom({
+    ...body,
+    ownerKey: req.authUser.accountKey || req.authUser.id || ''
+  });
+  if (!room) {
+    return res.status(400).json({ status: 'error', message: 'Could not create room.' });
+  }
+  registerAuthRoutes.issueRoomAccessCookie(req, res, room.slug);
+  const roomAccessToken = registerAuthRoutes.createRoomAccessToken(room.slug);
+  return res.status(201).json({ status: 'ok', room, roomAccessToken });
 });
 
-app.put('/api/rooms/:slug', (req, res) => {
+app.put('/api/rooms/:slug', requireAuthSession, (req, res) => {
   const body = req.body || {};
-  const updated = db.updateRoom(req.params.slug, body);
+  const existing = db.getRoomRaw(req.params.slug);
+  if (!existing) {
+    return res.status(404).json({ status: 'error', message: 'Meeting room not found.' });
+  }
+
+  const isOwner = Boolean(existing.ownerKey && req.authUser.accountKey && existing.ownerKey === req.authUser.accountKey);
+  if (existing.privacy === 'locked') {
+    const oldPasscode = String(body.currentPasscode || body.oldPasscode || '').trim();
+    const passCheck = oldPasscode ? db.verifyRoomPasscode(existing.slug, oldPasscode) : { valid: false };
+    if (!isOwner && !passCheck.valid) {
+      return res.status(403).json({ status: 'error', message: 'Owner authorization or current room passcode is required.' });
+    }
+  } else if (!isOwner) {
+    return res.status(403).json({ status: 'error', message: 'Only the room owner can modify this room.' });
+  }
+
+  const updated = db.updateRoom(req.params.slug, {
+    ...body,
+    ownerKey: existing.ownerKey || req.authUser.accountKey || req.authUser.id || ''
+  });
   if (!updated) {
     return res.status(404).json({ status: 'error', message: 'Meeting room not found.' });
   }
@@ -107,16 +217,30 @@ app.post('/api/rooms/:slug/verify', (req, res) => {
   if (!result.valid) {
     return res.status(403).json({ status: 'error', valid: false, message: 'Incorrect passcode.' });
   }
-  return res.json({ status: 'ok', valid: true, room: db.getRoom(req.params.slug) });
+  const room = db.getRoom(req.params.slug);
+  registerAuthRoutes.issueRoomAccessCookie(req, res, room.slug);
+  const roomAccessToken = registerAuthRoutes.createRoomAccessToken(room.slug);
+  return res.json({ status: 'ok', valid: true, room, roomAccessToken });
 });
 
-app.delete('/api/rooms', (_req, res) => {
-  db.clearAllRoomHistory();
-  return res.json({ status: 'ok', rooms: [] });
+app.delete('/api/rooms', requireAuthSession, (_req, res) => {
+  return res.status(403).json({ status: 'error', message: 'Bulk deletion of rooms and history is disabled.' });
 });
 
-app.post('/api/rooms/history', (req, res) => {
-  const saved = db.recordRoomVisit(req.body || {});
+app.post('/api/rooms/history', requireAuthSession, (req, res) => {
+  const body = req.body || {};
+  const existing = body.slug ? db.getRoomRaw(body.slug) : null;
+  if (existing && existing.privacy === 'locked') {
+    const isOwner = Boolean(existing.ownerKey && req.authUser.accountKey && existing.ownerKey === req.authUser.accountKey);
+    const unlocked = registerAuthRoutes.getUnlockedRoomsFromCookieHeader(req.headers && req.headers.cookie);
+    if (!isOwner && !unlocked.has(existing.slug)) {
+      return res.status(403).json({ status: 'error', message: 'Access to locked room history requires verification.' });
+    }
+  }
+  const saved = db.recordRoomVisit({
+    ...body,
+    ownerKey: (existing && existing.ownerKey) || req.authUser.accountKey || req.authUser.id || ''
+  });
   if (!saved) {
     return res.status(400).json({ status: 'error', message: 'Invalid room payload.' });
   }
@@ -131,6 +255,45 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(CLIENT_DIR, 'index.html'));
 });
 
+// Socket.IO Handshake Middleware: verify gs_session and gs_room_access cookies
+io.use((socket, next) => {
+  const cookieHeader = (socket.handshake && socket.handshake.headers && socket.handshake.headers.cookie) || '';
+  socket.data.authUser = registerAuthRoutes.getSessionFromCookieHeader(cookieHeader) || null;
+  socket.data.unlockedRooms = registerAuthRoutes.getUnlockedRoomsFromCookieHeader(cookieHeader);
+  next();
+});
+
+function cleanupPlayerMembership(socket, reasonLabel = 'left') {
+  const existing = worldState.getPlayer(socket.id);
+  const oldSpaceId = existing ? (existing.spaceId || 'default-office') : null;
+  if (typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
+    registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
+  }
+  if (typeof registerWhiteboardHandlers.cleanupSocketWhiteboard === 'function') {
+    registerWhiteboardHandlers.cleanupSocketWhiteboard(io, socket, worldState, oldSpaceId);
+  }
+  const removed = worldState.removePlayer(socket.id);
+  if (removed) {
+    const spaceId = removed.spaceId || 'default-office';
+    socket.leave(`space_${spaceId}`);
+    if (removed.currentRoom) {
+      socket.leave(`space_${spaceId}_room_${removed.currentRoom}`);
+      socket.to(`space_${spaceId}_room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
+        peerId: socket.id,
+        roomId: removed.currentRoom
+      });
+    }
+    for (const r of Array.from(socket.rooms || [])) {
+      if (typeof r === 'string' && (r.startsWith('space_') || r.startsWith('wb_'))) {
+        socket.leave(r);
+      }
+    }
+    console.log(`[Network] Player ${reasonLabel}: "${removed.name}" (${socket.id})`);
+    socket.to(`space_${spaceId}`).emit('PLAYER_LEFT', { playerId: socket.id });
+  }
+  return removed;
+}
+
 // WebSocket Connection Lifecycle
 io.on('connection', (socket) => {
   const transportName = socket.conn.transport.name;
@@ -142,22 +305,52 @@ io.on('connection', (socket) => {
 
   // 1. Quản lý sự kiện PLAYER_JOIN
   socket.on('PLAYER_JOIN', (userData = {}) => {
-    const authUser = typeof registerAuthRoutes.getSessionFromCookieHeader === 'function'
-      ? registerAuthRoutes.getSessionFromCookieHeader(socket.handshake.headers && socket.handshake.headers.cookie)
-      : null;
-    const prevPlayer = worldState.getPlayer(socket.id);
-    if (prevPlayer && prevPlayer.spaceId) {
-      socket.leave(`space_${prevPlayer.spaceId}`);
+    const authUser = socket.data.authUser || null;
+    const spaceId = String((userData && userData.spaceId) || 'default-office').trim() || 'default-office';
+    const savedRoomMeta = db.getRoomRaw(spaceId);
+
+    // Server-side authorization check for locked spaces
+    if (savedRoomMeta && savedRoomMeta.privacy === 'locked') {
+      const authorized = registerAuthRoutes.isRoomAccessAuthorized(socket, savedRoomMeta, userData, db);
+      if (!authorized) {
+        socket.emit('JOIN_ERROR', {
+          code: 'ROOM_LOCKED',
+          message: 'Phòng họp này đang khóa. Vui lòng xác thực mật mã trước khi tham gia.'
+        });
+        return;
+      }
     }
-    const spaceId = String(userData.spaceId || 'default-office').trim() || 'default-office';
-    const savedRoomMeta = db.getRoom(spaceId);
-    const roomPreset = String(userData.roomPreset || (savedRoomMeta && savedRoomMeta.preset) || 'reception').trim();
+
+    // Server-side capacity check (maxParticipants)
+    const maxCap = savedRoomMeta && Number(savedRoomMeta.maxParticipants);
+    if (maxCap > 0) {
+      const currentHumansInSpace = worldState.getAllPlayers().filter(
+        (p) => !p.isNpc && p.id !== socket.id && (p.spaceId || 'default-office') === spaceId
+      ).length;
+      if (currentHumansInSpace >= maxCap) {
+        socket.emit('JOIN_ERROR', {
+          code: 'ROOM_FULL',
+          message: `Phòng đã đạt giới hạn tối đa ${maxCap} thành viên.`
+        });
+        return;
+      }
+    }
+
+    // Full cleanup of previous membership/locks/rooms/whiteboard if re-joining on same socket
+    if (worldState.getPlayer(socket.id)) {
+      cleanupPlayerMembership(socket, 'rejoined/cleaned');
+    }
+
+    const roomPreset = String((userData && userData.roomPreset) || (savedRoomMeta && savedRoomMeta.preset) || 'reception').trim();
+    const safeName = String((userData && userData.name) || (authUser && authUser.name) || 'Member').trim().slice(0, 64) || 'Member';
     const mergedUserData = {
-      ...userData,
+      ...(userData && typeof userData === 'object' ? userData : {}),
+      name: safeName,
       spaceId,
       roomPreset,
-      email: (authUser && authUser.email) || userData.email || '',
-      avatarUrl: (authUser && authUser.avatarUrl) || userData.avatarUrl || ''
+      // Do not blindly trust client-supplied email/avatarUrl without verified session
+      email: authUser ? (authUser.email || '') : '',
+      avatarUrl: authUser ? (authUser.avatarUrl || '') : ''
     };
     const player = worldState.addPlayer(socket.id, mergedUserData);
     socket.join(`space_${player.spaceId}`);
@@ -182,13 +375,18 @@ io.on('connection', (socket) => {
   });
 
   socket.on('PLAYER_PROFILE_UPDATE', (profile = {}) => {
+    const authUser = socket.data.authUser || null;
+    if (!authUser) return;
     const player = worldState.getPlayer(socket.id);
     if (!player) return;
     if (typeof profile.email === 'string') {
-      player.email = profile.email.trim().toLowerCase().slice(0, 120);
+      player.email = (authUser.email || profile.email).trim().toLowerCase().slice(0, 120);
     }
     if (typeof profile.avatarUrl === 'string') {
-      player.avatarUrl = profile.avatarUrl.trim().slice(0, 500);
+      const candidateUrl = profile.avatarUrl.trim().slice(0, 500);
+      if (!candidateUrl || /^https?:\/\//i.test(candidateUrl)) {
+        player.avatarUrl = authUser.avatarUrl || candidateUrl;
+      }
     }
     socket.to(`space_${player.spaceId || 'default-office'}`).emit('PLAYER_PROFILE_UPDATED', {
       id: socket.id,
@@ -226,42 +424,13 @@ io.on('connection', (socket) => {
 
   // 5. Quản lý sự kiện chủ động rời phòng (PLAYER_LEAVE)
   socket.on('PLAYER_LEAVE', () => {
-    if (typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
-      registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
-    }
-    const removed = worldState.removePlayer(socket.id);
-    if (removed) {
-      const spaceId = removed.spaceId || 'default-office';
-      socket.leave(`space_${spaceId}`);
-      console.log(`[Network] Player explicitly left: "${removed.name}" (${socket.id})`);
-      if (removed.currentRoom) {
-        socket.to(`space_${spaceId}_room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
-          peerId: socket.id,
-          roomId: removed.currentRoom
-        });
-      }
-      socket.to(`space_${spaceId}`).emit('PLAYER_LEFT', { playerId: socket.id });
-    }
+    cleanupPlayerMembership(socket, 'explicitly left');
   });
 
   // 6. Quản lý sự kiện ngắt kết nối đột ngột / Heartbeat Timeout
   socket.on('disconnect', (reason) => {
     console.log(`[Network] Client disconnected: ${socket.id} (Reason: ${reason})`);
-    if (typeof registerSignalHandlers.releasePeerFromLockedGroup === 'function') {
-      registerSignalHandlers.releasePeerFromLockedGroup(io, worldState, socket.id);
-    }
-    const removed = worldState.removePlayer(socket.id);
-    if (removed) {
-      const spaceId = removed.spaceId || 'default-office';
-      console.log(`[Network] Cleaned up player "${removed.name}" from World State on disconnect`);
-      if (removed.currentRoom) {
-        socket.to(`space_${spaceId}_room_${removed.currentRoom}`).emit('ROOM_PEER_LEFT', {
-          peerId: socket.id,
-          roomId: removed.currentRoom
-        });
-      }
-      socket.to(`space_${spaceId}`).emit('PLAYER_LEFT', { playerId: socket.id });
-    }
+    cleanupPlayerMembership(socket, 'disconnected');
   });
 });
 

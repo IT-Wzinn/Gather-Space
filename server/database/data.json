@@ -2,5 +2,6 @@
   "users": {},
   "accounts": {},
   "rooms": {},
-  "chat_history": []
+  "chat_history": [],
+  "whiteboards": {}
 }

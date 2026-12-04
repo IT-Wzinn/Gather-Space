@@ -54,6 +54,12 @@ class WhiteboardManager {
     this.remoteCursors = new Map(); // senderId -> { senderId, userName, color, pageIndex, x, y, updatedAt }
     this.remoteLiveItems = new Map(); // senderId -> { pageIndex, item }
     this.imageCache = new Map(); // src -> HTMLImageElement
+    this.imageAssets = new Map(); // assetId -> dataUrl (excluded from undo JSON snapshots)
+    this.thumbCanvases = []; // pageIndex -> HTMLCanvasElement
+    this._thumbTimers = new Map(); // pageIndex -> timeoutId
+    this._eraserChanged = false;
+    this._eraserBeforeSnapshot = null;
+    this._eraserBeforeItems = null;
     this.lastPointerPos = null; // { pageIndex, x, y }
     this.cursorsLayer = null;
     this.localUserName = 'Bạn';
@@ -95,11 +101,52 @@ class WhiteboardManager {
     return map.get(pageIdx);
   }
 
+  _registerImageAsset(src) {
+    if (!src || typeof src !== 'string') return '';
+    for (const [aid, val] of this.imageAssets.entries()) {
+      if (val === src) return aid;
+    }
+    const assetId = `asset_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    this.imageAssets.set(assetId, src);
+    return assetId;
+  }
+
+  _serializePageForStack(page) {
+    const cloned = {
+      id: page.id,
+      bgStyle: page.bgStyle || 'grid',
+      items: (page.items || []).map((it) => {
+        if (it && it.kind === 'image' && typeof it.src === 'string' && it.src.length > 256) {
+          const assetId = this._registerImageAsset(it.src);
+          const { src, ...rest } = it;
+          return { ...rest, srcAssetId: assetId };
+        }
+        return it;
+      })
+    };
+    return JSON.stringify(cloned);
+  }
+
+  _restorePageFromStack(rawJson) {
+    const parsed = JSON.parse(rawJson);
+    if (parsed && Array.isArray(parsed.items)) {
+      parsed.items = parsed.items.map((it) => {
+        if (it && it.kind === 'image' && !it.src && it.srcAssetId) {
+          const src = this.imageAssets.get(it.srcAssetId) || '';
+          const { srcAssetId, ...rest } = it;
+          return { ...rest, src };
+        }
+        return it;
+      });
+    }
+    return parsed;
+  }
+
   pushUndoSnapshot(pageIdx = this.activePageIndex) {
     const page = this.pages[pageIdx];
     if (!page) return;
     const undo = this.getStack(this.undoStacks, pageIdx);
-    undo.push(JSON.stringify(page));
+    undo.push(this._serializePageForStack(page));
     if (undo.length > 40) undo.shift();
     this.redoStacks.set(pageIdx, []);
   }
@@ -207,6 +254,15 @@ class WhiteboardManager {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
+      // Offscreen cache for committed items on this sheet
+      const staticCanvas = document.createElement('canvas');
+      staticCanvas.width = drawCanvas.width;
+      staticCanvas.height = drawCanvas.height;
+      const staticCtx = staticCanvas.getContext('2d');
+      staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      staticCtx.imageSmoothingEnabled = true;
+      staticCtx.imageSmoothingQuality = 'high';
+
       sheet.appendChild(bgCanvas);
       sheet.appendChild(drawCanvas);
       sheet.appendChild(seamTag);
@@ -217,9 +273,20 @@ class WhiteboardManager {
         bgCanvas,
         drawCanvas,
         bgCtx,
-        ctx
+        ctx,
+        staticCanvas,
+        staticCtx,
+        staticDirty: true
       });
     });
+  }
+
+  markStaticDirty(pageIdx = null) {
+    if (pageIdx === null || pageIdx === undefined) {
+      this.sheetElements.forEach((e) => { e.staticDirty = true; });
+    } else if (this.sheetElements[pageIdx]) {
+      this.sheetElements[pageIdx].staticDirty = true;
+    }
   }
 
   ensureSheetCountMatches() {
@@ -231,13 +298,15 @@ class WhiteboardManager {
   updateHeaderTitle() {
     const titleElem = document.getElementById('whiteboardRoomTitle');
     if (titleElem) {
-      titleElem.textContent = `Untitled (${this.activePageIndex + 1}/${this.pages.length})`;
-      titleElem.title = this.currentRoomName || 'Whiteboard';
+      const displayRoom = this.currentRoomName || 'Bảng vẽ cộng tác';
+      titleElem.textContent = `${displayRoom} (${this.activePageIndex + 1}/${this.pages.length})`;
+      titleElem.title = displayRoom;
     }
   }
 
   renderAll() {
     this.ensureSheetCountMatches();
+    this.markStaticDirty();
     this.pages.forEach((page, idx) => {
       const entry = this.sheetElements[idx];
       if (!entry) return;
@@ -254,37 +323,52 @@ class WhiteboardManager {
     this.renderPageForeground(pageIdx);
   }
 
+  _rebuildStaticLayer(pageIdx) {
+    const entry = this.sheetElements[pageIdx];
+    const page = this.pages[pageIdx];
+    if (!entry || !page || !entry.staticCtx) return;
+    const sCtx = entry.staticCtx;
+    sCtx.clearRect(0, 0, this.sheetWidth, this.sheetHeight);
+
+    for (const item of page.items) {
+      this.drawItem(sCtx, item);
+      if (pageIdx === this.activePageIndex && this.selectedIds.has(item.id)) {
+        const b = this.getItemBounds(item);
+        sCtx.save();
+        sCtx.strokeStyle = '#0b57a4';
+        sCtx.lineWidth = 1.5;
+        sCtx.setLineDash([5, 3]);
+        sCtx.strokeRect(b.minX - 5, b.minY - 5, b.maxX - b.minX + 10, b.maxY - b.minY + 10);
+        sCtx.setLineDash([]);
+
+        if (item.kind === 'image' && this.selectedIds.size === 1) {
+          this.getImageResizeHandles(item).forEach(h => {
+            sCtx.fillStyle = '#ffffff';
+            sCtx.strokeStyle = '#0b57a4';
+            sCtx.lineWidth = 1.8;
+            sCtx.beginPath();
+            sCtx.rect(h.x - 4.5, h.y - 4.5, 9, 9);
+            sCtx.fill();
+            sCtx.stroke();
+          });
+        }
+        sCtx.restore();
+      }
+    }
+    entry.staticDirty = false;
+  }
+
   renderPageForeground(pageIdx) {
     const entry = this.sheetElements[pageIdx];
     const page = this.pages[pageIdx];
     if (!entry || !page) return;
+    if (entry.staticDirty) {
+      this._rebuildStaticLayer(pageIdx);
+    }
     const { ctx } = entry;
     ctx.clearRect(0, 0, this.sheetWidth, this.sheetHeight);
-
-    for (const item of page.items) {
-      this.drawItem(ctx, item);
-      if (pageIdx === this.activePageIndex && this.selectedIds.has(item.id)) {
-        const b = this.getItemBounds(item);
-        ctx.save();
-        ctx.strokeStyle = '#0b57a4';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 3]);
-        ctx.strokeRect(b.minX - 5, b.minY - 5, b.maxX - b.minX + 10, b.maxY - b.minY + 10);
-        ctx.setLineDash([]);
-
-        if (item.kind === 'image' && this.selectedIds.size === 1) {
-          this.getImageResizeHandles(item).forEach(h => {
-            ctx.fillStyle = '#ffffff';
-            ctx.strokeStyle = '#0b57a4';
-            ctx.lineWidth = 1.8;
-            ctx.beginPath();
-            ctx.rect(h.x - 4.5, h.y - 4.5, 9, 9);
-            ctx.fill();
-            ctx.stroke();
-          });
-        }
-        ctx.restore();
-      }
+    if (entry.staticCanvas) {
+      ctx.drawImage(entry.staticCanvas, 0, 0, this.sheetWidth, this.sheetHeight);
     }
     if (pageIdx === this.activePageIndex) {
       this.updateImageActionBar();
@@ -426,10 +510,42 @@ class WhiteboardManager {
     ctx.restore();
   }
 
+  renderSingleThumbnail(idx) {
+    const thumbCanvas = this.thumbCanvases[idx];
+    const page = this.pages[idx];
+    if (!thumbCanvas || !page) return;
+    const tCtx = thumbCanvas.getContext('2d');
+    this.renderBackground(tCtx, 160, 100, page.bgStyle);
+    const srcW = this.sheetWidth > 0 ? this.sheetWidth : 960;
+    const srcH = this.sheetHeight > 0 ? this.sheetHeight : 580;
+    tCtx.save();
+    tCtx.scale(160 / srcW, 100 / srcH);
+    for (const item of page.items) {
+      this.drawItem(tCtx, item);
+    }
+    tCtx.restore();
+  }
+
+  scheduleThumbnailUpdate(pageIdx) {
+    if (pageIdx < 0 || pageIdx >= this.pages.length) return;
+    if (!this.thumbCanvases[pageIdx]) {
+      this.renderPagesList();
+      return;
+    }
+    const prevTimer = this._thumbTimers.get(pageIdx);
+    if (prevTimer) clearTimeout(prevTimer);
+    const t = setTimeout(() => {
+      this._thumbTimers.delete(pageIdx);
+      this.renderSingleThumbnail(pageIdx);
+    }, 250);
+    this._thumbTimers.set(pageIdx, t);
+  }
+
   renderPagesList() {
     const list = document.getElementById('wbPagesList');
     if (!list) return;
     list.innerHTML = '';
+    this.thumbCanvases = [];
 
     this.pages.forEach((page, idx) => {
       const card = document.createElement('div');
@@ -447,17 +563,8 @@ class WhiteboardManager {
       thumbCanvas.className = 'wb-thumb-canvas';
       thumbCanvas.width = 160;
       thumbCanvas.height = 100;
-      const tCtx = thumbCanvas.getContext('2d');
-      this.renderBackground(tCtx, 160, 100, page.bgStyle);
-
-      const srcW = this.sheetWidth > 0 ? this.sheetWidth : 960;
-      const srcH = this.sheetHeight > 0 ? this.sheetHeight : 580;
-      tCtx.save();
-      tCtx.scale(160 / srcW, 100 / srcH);
-      for (const item of page.items) {
-        this.drawItem(tCtx, item);
-      }
-      tCtx.restore();
+      this.thumbCanvases[idx] = thumbCanvas;
+      this.renderSingleThumbnail(idx);
 
       thumbWrap.appendChild(thumbCanvas);
       card.appendChild(num);
@@ -775,9 +882,29 @@ class WhiteboardManager {
     }
   }
 
+  _pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
   hitTestItem(item, x, y, radius = 14) {
     if (item.kind === 'path') {
-      return (item.points || []).some(p => Math.hypot(p.x - x, p.y - y) <= radius + (item.size || 2) / 2);
+      const pts = item.points || [];
+      if (pts.length === 0) return false;
+      const thresh = radius + (item.size || 2) / 2;
+      if (pts.length === 1) {
+        return Math.hypot(pts[0].x - x, pts[0].y - y) <= thresh;
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (this._pointToSegmentDist(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= thresh) {
+          return true;
+        }
+      }
+      return false;
     }
     const b = this.getItemBounds(item);
     return x >= b.minX - radius && x <= b.maxX + radius && y >= b.minY - radius && y <= b.maxY + radius;
@@ -1244,10 +1371,13 @@ class WhiteboardManager {
         if (this.selectedIds.size > 0) {
           this.pushUndoSnapshot(this.activePageIndex);
           const page = this.getActivePage();
+          const beforeItems = page.items.slice();
           page.items = page.items.filter(it => !this.selectedIds.has(it.id));
           this.selectedIds.clear();
-          this.renderAll();
-          this.emitSyncPage(this.activePageIndex);
+          this.markStaticDirty(this.activePageIndex);
+          this.renderPageForeground(this.activePageIndex);
+          this.scheduleThumbnailUpdate(this.activePageIndex);
+          this.emitPatchFromDiff(this.activePageIndex, beforeItems, page.items);
         }
       } else if (e.key === 'Escape') {
         const lb = document.getElementById('wbImageLightbox');
@@ -1301,7 +1431,10 @@ class WhiteboardManager {
         this.activeStrokePoints = [coords];
         this.renderPageForeground(hitInfo.pageIndex);
       } else if (this.activeTool === 'eraser') {
-        this.pushUndoSnapshot(hitInfo.pageIndex);
+        const page = this.pages[hitInfo.pageIndex];
+        this._eraserChanged = false;
+        this._eraserBeforeItems = page ? page.items.slice() : [];
+        this._eraserBeforeSnapshot = page ? this._serializePageForStack(page) : null;
         this.eraseAt(hitInfo.pageIndex, coords.x, coords.y);
       } else if (this.activeTool === 'select') {
         const page = this.pages[hitInfo.pageIndex];
@@ -1321,6 +1454,7 @@ class WhiteboardManager {
             pointer: coords
           };
           this.movedSelectionFlag = false;
+          this._selectionBeforeItems = page ? JSON.parse(JSON.stringify(page.items)) : [];
           this.pushUndoSnapshot(hitInfo.pageIndex);
           return;
         }
@@ -1329,18 +1463,22 @@ class WhiteboardManager {
           this.isMovingSelection = true;
           this.selectionMoveLast = coords;
           this.movedSelectionFlag = false;
+          this._selectionBeforeItems = page ? JSON.parse(JSON.stringify(page.items)) : [];
           this.pushUndoSnapshot(hitInfo.pageIndex);
         } else if (hit) {
           this.selectedIds = new Set([hit.id]);
           this.isMovingSelection = true;
           this.selectionMoveLast = coords;
           this.movedSelectionFlag = false;
+          this._selectionBeforeItems = page ? JSON.parse(JSON.stringify(page.items)) : [];
           this.pushUndoSnapshot(hitInfo.pageIndex);
+          this.markStaticDirty(hitInfo.pageIndex);
           this.renderPageForeground(hitInfo.pageIndex);
         } else {
           this.selectedIds.clear();
           this.isMovingSelection = false;
           this.marqueeRect = { x: coords.x, y: coords.y, w: 0, h: 0 };
+          this.markStaticDirty(hitInfo.pageIndex);
           this.renderPageForeground(hitInfo.pageIndex);
         }
       } else if (this.activeTool === 'laser') {
@@ -1450,6 +1588,7 @@ class WhiteboardManager {
           item.width = Math.round(nw);
           item.height = Math.round(nh);
           this.movedSelectionFlag = true;
+          this.markStaticDirty(this.gesturePageIndex);
           this.renderPageForeground(this.gesturePageIndex);
           return;
         }
@@ -1463,6 +1602,7 @@ class WhiteboardManager {
               if (this.selectedIds.has(it.id)) this.translateItem(it, dx, dy);
             });
             this.selectionMoveLast = coords;
+            this.markStaticDirty(this.gesturePageIndex);
           }
         } else {
           this.marqueeRect = {
@@ -1519,27 +1659,50 @@ class WhiteboardManager {
           this.renderPageForeground(pageIdx);
         }
       } else if (this.activeTool === 'eraser') {
-        this.renderPagesList();
-        this.emitSyncPage(pageIdx);
+        if (this._eraserChanged) {
+          if (this._eraserBeforeSnapshot) {
+            const undo = this.getStack(this.undoStacks, pageIdx);
+            undo.push(this._eraserBeforeSnapshot);
+            if (undo.length > 40) undo.shift();
+            this.redoStacks.set(pageIdx, []);
+          }
+          const page = this.pages[pageIdx];
+          this.scheduleThumbnailUpdate(pageIdx);
+          if (page && this._eraserBeforeItems) {
+            this.emitPatchFromDiff(pageIdx, this._eraserBeforeItems, page.items);
+          }
+        }
+        this._eraserChanged = false;
+        this._eraserBeforeSnapshot = null;
+        this._eraserBeforeItems = null;
       } else if (this.activeTool === 'select') {
         if (this.isResizingImage) {
           this.isResizingImage = false;
           this.resizeHandle = null;
           this.resizeOrigin = null;
           if (this.movedSelectionFlag) {
-            this.renderPagesList();
-            this.emitSyncPage(pageIdx);
+            this.scheduleThumbnailUpdate(pageIdx);
+            const page = this.pages[pageIdx];
+            if (page && this._selectionBeforeItems) {
+              this.emitPatchFromDiff(pageIdx, this._selectionBeforeItems, page.items);
+            }
           } else {
             this.getStack(this.undoStacks, pageIdx).pop();
           }
+          this._selectionBeforeItems = null;
+          this.markStaticDirty(pageIdx);
           this.renderPageForeground(pageIdx);
         } else if (this.isMovingSelection) {
           if (this.movedSelectionFlag) {
-            this.renderPagesList();
-            this.emitSyncPage(pageIdx);
+            this.scheduleThumbnailUpdate(pageIdx);
+            const page = this.pages[pageIdx];
+            if (page && this._selectionBeforeItems) {
+              this.emitPatchFromDiff(pageIdx, this._selectionBeforeItems, page.items);
+            }
           } else {
             this.getStack(this.undoStacks, pageIdx).pop();
           }
+          this._selectionBeforeItems = null;
         } else if (this.marqueeRect) {
           const r = this.marqueeRect;
           const page = this.pages[pageIdx];
@@ -1548,6 +1711,7 @@ class WhiteboardManager {
             const overlap = !(b.maxX < r.x || b.minX > r.x + r.w || b.maxY < r.y || b.minY > r.y + r.h);
             if (overlap) this.selectedIds.add(it.id);
           });
+          this.markStaticDirty(pageIdx);
         }
         this.marqueeRect = null;
         this.isMovingSelection = false;
@@ -1651,6 +1815,8 @@ class WhiteboardManager {
     const prevLen = page.items.length;
     page.items = page.items.filter(it => !this.hitTestItem(it, x, y, 14));
     if (page.items.length !== prevLen) {
+      this._eraserChanged = true;
+      this.markStaticDirty(pageIndex);
       this.renderPageForeground(pageIndex);
     }
   }
@@ -1659,8 +1825,10 @@ class WhiteboardManager {
     const page = this.pages[pageIndex];
     if (!page) return;
     page.items.push(item);
+    while (page.items.length > 2000) page.items.shift();
+    this.markStaticDirty(pageIndex);
     this.renderPageForeground(pageIndex);
-    this.renderPagesList();
+    this.scheduleThumbnailUpdate(pageIndex);
     this.updateHeaderTitle();
     if (this.socket && this.socket.connected) {
       this.socket.emit('WHITEBOARD_ADD_ITEM', {
@@ -1690,26 +1858,108 @@ class WhiteboardManager {
     }
   }
 
+  emitPatchFromDiff(pageIdx, beforeItems = [], afterItems = []) {
+    if (!this.socket || !this.socket.connected || !this.currentRoomId) return;
+    const beforeMap = new Map(beforeItems.map((it) => [it.id, it]));
+    const afterMap = new Map(afterItems.map((it) => [it.id, it]));
+
+    const removedIds = [];
+    beforeMap.forEach((_, id) => {
+      if (!afterMap.has(id)) removedIds.push(id);
+    });
+
+    const addedItems = [];
+    const updatedItems = [];
+    afterMap.forEach((it, id) => {
+      const prev = beforeMap.get(id);
+      if (!prev) {
+        addedItems.push(it);
+      } else if (JSON.stringify(prev) !== JSON.stringify(it)) {
+        updatedItems.push(it);
+      }
+    });
+
+    if (removedIds.length === 0 && addedItems.length === 0 && updatedItems.length === 0) return;
+
+    this.socket.emit('WHITEBOARD_PATCH_ITEMS', {
+      roomId: this.currentRoomId,
+      pageIndex: pageIdx,
+      removedIds,
+      addedItems,
+      updatedItems
+    });
+  }
+
   undo() {
     const undo = this.getStack(this.undoStacks, this.activePageIndex);
     if (undo.length === 0) return;
+    const curPage = this.getActivePage();
+    const beforeItems = (curPage.items || []).slice();
     const redo = this.getStack(this.redoStacks, this.activePageIndex);
-    redo.push(JSON.stringify(this.getActivePage()));
-    this.pages[this.activePageIndex] = JSON.parse(undo.pop());
+    redo.push(this._serializePageForStack(curPage));
+
+    const restored = this._restorePageFromStack(undo.pop());
+    // Merge non-destructively: apply diff of local change without wiping items drawn by other collaborators
+    const targetIds = new Set((restored.items || []).map(it => it.id));
+    const prevById = new Map(beforeItems.map(it => [it.id, it]));
+    const addedBack = (restored.items || []).filter(it => !prevById.has(it.id));
+    const restoredMap = new Map((restored.items || []).map(it => [it.id, it]));
+
+    // Determine which items existed at the snapshot vs were added locally vs added remotely
+    const snapshotIds = new Set((restored.items || []).map(it => it.id));
+    const nextItems = [];
+    beforeItems.forEach((it) => {
+      if (snapshotIds.has(it.id)) {
+        nextItems.push(restoredMap.get(it.id));
+      } else if (this._lastRemoteItemIds && this._lastRemoteItemIds.has(it.id)) {
+        // Preserve items drawn by collaborators
+        nextItems.push(it);
+      }
+    });
+    addedBack.forEach((it) => {
+      if (!nextItems.some(x => x.id === it.id)) nextItems.push(it);
+    });
+
+    curPage.bgStyle = restored.bgStyle || curPage.bgStyle;
+    curPage.items = nextItems.slice(-2000);
     this.selectedIds.clear();
-    this.renderAll();
-    this.emitSyncPage(this.activePageIndex);
+    this.markStaticDirty(this.activePageIndex);
+    this.renderPageForeground(this.activePageIndex);
+    this.scheduleThumbnailUpdate(this.activePageIndex);
+    this.updateHeaderTitle();
+    this.emitPatchFromDiff(this.activePageIndex, beforeItems, curPage.items);
   }
 
   redo() {
     const redo = this.getStack(this.redoStacks, this.activePageIndex);
     if (redo.length === 0) return;
+    const curPage = this.getActivePage();
+    const beforeItems = (curPage.items || []).slice();
     const undo = this.getStack(this.undoStacks, this.activePageIndex);
-    undo.push(JSON.stringify(this.getActivePage()));
-    this.pages[this.activePageIndex] = JSON.parse(redo.pop());
+    undo.push(this._serializePageForStack(curPage));
+
+    const restored = this._restorePageFromStack(redo.pop());
+    const restoredMap = new Map((restored.items || []).map(it => [it.id, it]));
+    const nextItems = [];
+    beforeItems.forEach((it) => {
+      if (restoredMap.has(it.id)) {
+        nextItems.push(restoredMap.get(it.id));
+      } else if (this._lastRemoteItemIds && this._lastRemoteItemIds.has(it.id)) {
+        nextItems.push(it);
+      }
+    });
+    (restored.items || []).forEach((it) => {
+      if (!nextItems.some(x => x.id === it.id)) nextItems.push(it);
+    });
+
+    curPage.bgStyle = restored.bgStyle || curPage.bgStyle;
+    curPage.items = nextItems.slice(-2000);
     this.selectedIds.clear();
-    this.renderAll();
-    this.emitSyncPage(this.activePageIndex);
+    this.markStaticDirty(this.activePageIndex);
+    this.renderPageForeground(this.activePageIndex);
+    this.scheduleThumbnailUpdate(this.activePageIndex);
+    this.updateHeaderTitle();
+    this.emitPatchFromDiff(this.activePageIndex, beforeItems, curPage.items);
   }
 
   emitSyncPage(pageIdx = this.activePageIndex) {
@@ -1748,11 +1998,32 @@ class WhiteboardManager {
 
     this.socket.on('WHITEBOARD_STATE', ({ roomId, pages }) => {
       if (roomId !== this.currentRoomId || !Array.isArray(pages) || pages.length === 0) return;
+      const prevIds = this.pages.map(p => p.id);
       this.pages = pages.map((p, idx) => ({
         id: p.id || `page_${idx + 1}`,
         bgStyle: p.bgStyle || 'grid',
-        items: Array.isArray(p.items) ? p.items : []
+        items: Array.isArray(p.items) ? p.items.slice(-2000) : []
       }));
+      if (!this._lastRemoteItemIds) this._lastRemoteItemIds = new Set();
+      this.pages.forEach(p => p.items.forEach(it => { if (it && it.id) this._lastRemoteItemIds.add(it.id); }));
+
+      // Re-index undo/redo stacks if remote page deletions occurred
+      if (prevIds.length !== this.pages.length) {
+        const nextUndo = new Map();
+        const nextRedo = new Map();
+        this.pages.forEach((p, newIdx) => {
+          const oldIdx = prevIds.indexOf(p.id);
+          if (oldIdx >= 0) {
+            if (this.undoStacks.has(oldIdx)) nextUndo.set(newIdx, this.undoStacks.get(oldIdx));
+            if (this.redoStacks.has(oldIdx)) nextRedo.set(newIdx, this.redoStacks.get(oldIdx));
+          }
+        });
+        this.undoStacks = nextUndo;
+        this.redoStacks = nextRedo;
+      }
+
+      this.selectedIds.clear();
+      this.pendingTextPos = null;
       if (this.activePageIndex >= this.pages.length) {
         this.activePageIndex = this.pages.length - 1;
       }
@@ -1768,15 +2039,63 @@ class WhiteboardManager {
         addedPage = true;
       }
       const page = this.pages[pageIndex];
+      if (!this._lastRemoteItemIds) this._lastRemoteItemIds = new Set();
+      if (item.id) this._lastRemoteItemIds.add(item.id);
+
       if (!page.items.some(x => x.id === item.id)) {
         page.items.push(item);
+        while (page.items.length > 2000) page.items.shift();
       }
       if (addedPage) {
         this.rebuildSheetElements();
         this.renderAll();
       } else {
+        this.markStaticDirty(pageIndex);
         this.renderPageForeground(pageIndex);
-        this.renderPagesList();
+        this.scheduleThumbnailUpdate(pageIndex);
+        this.updateHeaderTitle();
+      }
+    });
+
+    this.socket.on('WHITEBOARD_PATCH_ITEMS', ({ roomId, pageIndex, removedIds = [], addedItems = [], updatedItems = [] }) => {
+      if (roomId !== this.currentRoomId || typeof pageIndex !== 'number') return;
+      let addedPage = false;
+      while (this.pages.length <= pageIndex) {
+        this.pages.push({ id: `page_${this.pages.length + 1}`, bgStyle: 'grid', items: [] });
+        addedPage = true;
+      }
+      const page = this.pages[pageIndex];
+      const remSet = new Set(Array.isArray(removedIds) ? removedIds : []);
+      if (remSet.size > 0) {
+        page.items = page.items.filter((it) => !remSet.has(it.id));
+        remSet.forEach((id) => this.selectedIds.delete(id));
+      }
+      if (!this._lastRemoteItemIds) this._lastRemoteItemIds = new Set();
+      if (Array.isArray(updatedItems)) {
+        updatedItems.forEach((upd) => {
+          if (!upd || !upd.id) return;
+          this._lastRemoteItemIds.add(upd.id);
+          const idx = page.items.findIndex((it) => it.id === upd.id);
+          if (idx >= 0) page.items[idx] = upd;
+        });
+      }
+      if (Array.isArray(addedItems)) {
+        addedItems.forEach((add) => {
+          if (!add || !add.id) return;
+          this._lastRemoteItemIds.add(add.id);
+          if (!page.items.some((it) => it.id === add.id)) {
+            page.items.push(add);
+          }
+        });
+        while (page.items.length > 2000) page.items.shift();
+      }
+      if (addedPage) {
+        this.rebuildSheetElements();
+        this.renderAll();
+      } else {
+        this.markStaticDirty(pageIndex);
+        this.renderPageForeground(pageIndex);
+        this.scheduleThumbnailUpdate(pageIndex);
         this.updateHeaderTitle();
       }
     });
@@ -1791,8 +2110,9 @@ class WhiteboardManager {
       this.pages[pageIndex] = {
         id: page.id || `page_${pageIndex + 1}`,
         bgStyle: page.bgStyle || 'grid',
-        items: Array.isArray(page.items) ? page.items : []
+        items: Array.isArray(page.items) ? page.items.slice(-2000) : []
       };
+      this.selectedIds.clear();
       if (addedPage) this.rebuildSheetElements();
       this.renderAll();
     });
@@ -1802,7 +2122,7 @@ class WhiteboardManager {
       this.pages.push({
         id: page.id || `page_${this.pages.length + 1}`,
         bgStyle: page.bgStyle || 'grid',
-        items: Array.isArray(page.items) ? page.items : []
+        items: Array.isArray(page.items) ? page.items.slice(-2000) : []
       });
       this.rebuildSheetElements();
       this.renderAll();
@@ -1811,7 +2131,10 @@ class WhiteboardManager {
     this.socket.on('CLEAR_BOARD', ({ roomId, pageIndex = 0 }) => {
       if (roomId !== this.currentRoomId || !this.pages[pageIndex]) return;
       this.pages[pageIndex].items = [];
-      this.renderAll();
+      this.selectedIds.clear();
+      this.markStaticDirty(pageIndex);
+      this.renderPageForeground(pageIndex);
+      this.scheduleThumbnailUpdate(pageIndex);
     });
 
     this.socket.on('WHITEBOARD_CURSOR', (data) => {

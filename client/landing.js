@@ -210,14 +210,22 @@
         bubbleTimer: 2 + idx * 0.9
       }));
 
+      this._assetsLoaded = false;
       if (this.canvas && this.ctx) {
-        this.loadAssets();
+        const bootView = document.documentElement.getAttribute('data-boot-view') || 'landing';
+        const landingEl = document.getElementById('landingView');
+        const initiallyVisible = bootView === 'landing' && landingEl && !landingEl.classList.contains('hidden');
+        if (initiallyVisible) {
+          this.loadAssets();
+        }
         this.resize();
         window.addEventListener('resize', () => this.resize());
       }
     }
 
     loadAssets() {
+      if (this._assetsLoaded) return;
+      this._assetsLoaded = true;
       this.mapImg.onload = () => {
         this.mapLoaded = true;
       };
@@ -264,12 +272,17 @@
     }
 
     start() {
-      if (!this.ctx || this.rafId) return;
+      if (!this.ctx || this.rafId || !this.isVisible) return;
+      this.loadAssets();
       this.lastTime = performance.now();
       const tick = (now) => {
+        if (!this.isVisible) {
+          this.rafId = null;
+          return;
+        }
         const dt = Math.min(0.05, (now - this.lastTime) / 1000);
         this.lastTime = now;
-        if (this.isVisible && !document.hidden) {
+        if (!document.hidden) {
           this.update(dt);
           this.draw();
         }
@@ -280,6 +293,12 @@
 
     setVisible(visible) {
       this.isVisible = !!visible;
+      if (this.isVisible) {
+        this.start();
+      } else if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
     }
 
     update(dt) {
@@ -714,6 +733,9 @@
     msgCursor = 2;
 
     setInterval(() => {
+      if (document.hidden) return;
+      const landingEl = document.getElementById('landingView');
+      if (!landingEl || landingEl.classList.contains('hidden')) return;
       appendMsg(SIM_CHAT_SCRIPT[msgCursor % SIM_CHAT_SCRIPT.length]);
       msgCursor++;
       if (calEvents.length) {
@@ -762,8 +784,15 @@
     const name = (user.name || user.email || 'Member').trim();
     if (navUserName) navUserName.textContent = name;
     if (navAvatar) {
-      if (user.avatarUrl) {
-        navAvatar.innerHTML = `<img src="${user.avatarUrl}" alt="Avatar" referrerpolicy="no-referrer" />`;
+      const safeAvatar = typeof user.avatarUrl === 'string' && /^https?:\/\//i.test(user.avatarUrl.trim())
+        ? user.avatarUrl.trim()
+        : '';
+      if (safeAvatar) {
+        const img = document.createElement('img');
+        img.src = safeAvatar;
+        img.alt = 'Avatar';
+        img.referrerPolicy = 'no-referrer';
+        navAvatar.replaceChildren(img);
       } else {
         navAvatar.textContent = name.charAt(0).toUpperCase() || 'G';
       }
@@ -993,6 +1022,10 @@
     const splitTextNodesToWave = (el) => {
       if (!el || el.dataset.waveSplit === '1') return;
       el.dataset.waveSplit = '1';
+      if (!el.getAttribute('aria-label')) {
+        const fullText = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (fullText) el.setAttribute('aria-label', fullText);
+      }
       let charCounter = 0;
 
       const wrapTextNode = (textNode) => {
@@ -1008,6 +1041,7 @@
           }
           const wordSpan = document.createElement('span');
           wordSpan.className = 'gs-wave-word';
+          wordSpan.setAttribute('aria-hidden', 'true');
           for (const ch of tok) {
             const chSpan = document.createElement('span');
             chSpan.className = 'gs-wave-char';
@@ -1586,8 +1620,16 @@
     };
 
     document.querySelectorAll('.gs-pop-interactive').forEach((el) => {
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
       el.addEventListener('click', () => {
         openPopup(el.dataset.popupTitle, el.dataset.popupDesc);
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openPopup(el.dataset.popupTitle, el.dataset.popupDesc);
+        }
       });
     });
 
@@ -1801,7 +1843,20 @@
             joinBtn.type = 'button';
             joinBtn.className = 'gs-btn gs-btn-ghost cr-saved-join-btn';
             joinBtn.textContent = rm.lastLeftAt ? 'Rejoin ->' : 'Join ->';
-            joinBtn.addEventListener('click', () => goToWorkspaceFlow({ ...rm, name: displayName, unlocked: false }));
+            joinBtn.addEventListener('click', () => {
+              const targetRoom = { ...rm, name: displayName, unlocked: false };
+              if (typeof window.showRoomLoadingScreen === 'function') {
+                window.showRoomLoadingScreen({
+                  mode: rm.lastLeftAt ? 'rejoin' : 'enter',
+                  roomName: displayName,
+                  presetLabel: rm.preset || presetLabel,
+                  durationMs: 850,
+                  onMidpoint: () => goToWorkspaceFlow(targetRoom)
+                });
+              } else {
+                goToWorkspaceFlow(targetRoom);
+              }
+            });
 
             actions.append(copyBtn, joinBtn);
             row.append(info, actions);
@@ -1851,7 +1906,11 @@
       state.createdSlug = data.room.slug;
       state.slug = data.room.slug;
       if (slugInput) slugInput.value = data.room.slug;
-      const roomWithUnlock = { ...data.room, unlocked: true };
+      const roomWithUnlock = {
+        ...data.room,
+        unlocked: true,
+        roomAccessToken: data.roomAccessToken || ''
+      };
       if (typeof window.setActiveWorkspaceRoom === 'function') {
         window.setActiveWorkspaceRoom(roomWithUnlock);
       } else {
@@ -2014,7 +2073,17 @@
         const savedRoom = await persistCurrentRoom();
         if (!savedRoom) return;
         popPreviewToast(`Room "${savedRoom.name}" launched!`);
-        goToWorkspaceFlow(savedRoom);
+        if (typeof window.showRoomLoadingScreen === 'function') {
+          await window.showRoomLoadingScreen({
+            mode: 'create',
+            roomName: savedRoom.name,
+            presetLabel: savedRoom.preset || state.preset,
+            durationMs: 1000,
+            onMidpoint: () => goToWorkspaceFlow(savedRoom)
+          });
+        } else {
+          goToWorkspaceFlow(savedRoom);
+        }
       } catch (_) {
         showAlert('Network error while saving room. Please check your connection.');
       } finally {

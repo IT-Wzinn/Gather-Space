@@ -2,33 +2,44 @@
 // Xử lý gói tin Chat: Broadcast toàn mạng và Geocasting theo không gian địa lý
 
 const { getNearbySockets } = require('../core/geocastRouter');
+const { resolveSameSpaceTarget, getSocketRateLimiter } = require('../core/rateLimiter');
 const db = require('../database/db');
 
+const MAX_CHAT_TEXT_LEN = 2000;
+const MAX_DM_TEXT_LEN = 500;
+const ALLOWED_CHANNELS = new Set(['general', 'social']);
+
 function registerChatHandlers(io, socket, worldState) {
+  const limiter = getSocketRateLimiter(socket);
+
   /**
    * Sự kiện CHAT_SEND: Nhận tin nhắn từ Client
-   * Payload: { text: string, scope: 'everyone' | 'nearby', senderName?: string }
+   * Payload: { text: string, scope: 'everyone' | 'nearby' }
    */
   socket.on('CHAT_SEND', (payload) => {
-    if (!payload || typeof payload.text !== 'string' || !payload.text.trim()) {
-      return;
-    }
-
     const player = worldState.getPlayer(socket.id);
-    const spaceId = (player && player.spaceId) || 'default-office';
-    const senderName = (player && player.name) || payload.senderName || 'Lữ Quốc Vinh';
-    const scope = (payload.scope === 'nearby') ? 'nearby' : 'everyone';
-    const text = payload.text.trim();
+    if (!player) return;
+    if (!limiter.allow('chat', { windowMs: 10000, max: 20 })) return;
+    if (!payload || typeof payload.text !== 'string') return;
 
-    const messageId = `msg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+    const text = payload.text.trim().slice(0, MAX_CHAT_TEXT_LEN);
+    if (!text) return;
+
+    const spaceId = player.spaceId || 'default-office';
+    const senderName = player.name || 'Member';
+    const scope = payload.scope === 'nearby' ? 'nearby' : 'everyone';
+    const rawChannel = typeof payload.channel === 'string' ? payload.channel.trim() : 'general';
+    const channel = ALLOWED_CHANNELS.has(rawChannel) ? rawChannel : 'general';
+
+    const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const baseMessage = {
       id: messageId,
       senderId: socket.id,
-      senderName: senderName,
-      text: text,
-      scope: scope,
+      senderName,
+      text,
+      scope,
       spaceId,
-      channel: payload.channel || 'general',
+      channel,
       timestamp: Date.now()
     };
 
@@ -54,43 +65,57 @@ function registerChatHandlers(io, socket, worldState) {
   });
 
   /**
-   * Sự kiện USER_WAVE: Gửi lời chào vẫy tay tới một người dùng cụ thể
+   * Sự kiện USER_WAVE: Gửi lời chào vẫy tay tới một người dùng cụ thể trong cùng space
    */
   socket.on('USER_WAVE', (payload) => {
-    if (payload && payload.targetId) {
-      console.log(`[Network:Wave] 👋 "${payload.senderName}" (${socket.id}) waved at "${payload.targetName}" (${payload.targetId})`);
-      io.to(payload.targetId).emit('USER_WAVED', {
-        senderId: socket.id,
-        senderName: payload.senderName || 'Đồng nghiệp'
-      });
-    }
+    if (!payload || typeof payload.targetId !== 'string') return;
+    if (!limiter.allow('chat', { windowMs: 10000, max: 20 })) return;
+
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetId);
+    if (!match) return;
+
+    const senderName = match.sender.name || 'Đồng nghiệp';
+    console.log(`[Network:Wave] 👋 "${senderName}" (${socket.id}) waved at "${match.target.name}" (${match.target.id})`);
+    io.to(match.target.id).emit('USER_WAVED', {
+      senderId: socket.id,
+      senderName
+    });
   });
 
   /**
    * Sự kiện DIRECT_DM_SEND: Nhắn tin trực tiếp 1-1 giữa 2 người dùng (profile card DM)
    */
   socket.on('DIRECT_DM_SEND', (payload) => {
-    if (!payload || !payload.targetId || typeof payload.text !== 'string' || !payload.text.trim()) return;
-    const player = worldState.getPlayer(socket.id);
-    const senderName = (player && player.name) || payload.senderName || 'Đồng nghiệp';
+    if (!payload || typeof payload.targetId !== 'string' || typeof payload.text !== 'string') return;
+    if (!limiter.allow('chat', { windowMs: 10000, max: 20 })) return;
+
+    const text = payload.text.trim().slice(0, MAX_DM_TEXT_LEN);
+    if (!text) return;
+
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetId);
+    if (!match) return;
+
     const dm = {
-      id: `dm_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      id: `dm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       senderId: socket.id,
-      senderName,
-      targetId: payload.targetId,
-      text: payload.text.trim().slice(0, 500),
+      senderName: match.sender.name || 'Đồng nghiệp',
+      targetId: match.target.id,
+      text,
       timestamp: Date.now()
     };
-    io.to(payload.targetId).emit('DIRECT_DM_RECEIVE', dm);
+    io.to(match.target.id).emit('DIRECT_DM_RECEIVE', dm);
   });
 
   /**
    * Sự kiện PLAYER_EMOTE: Phát biểu cảm Emoji hiển thị trên đầu nhân vật
    */
   socket.on('PLAYER_EMOTE', (payload) => {
-    if (!payload || typeof payload.emoji !== 'string' || !payload.emoji.trim()) return;
     const player = worldState.getPlayer(socket.id);
-    const spaceId = (player && player.spaceId) || 'default-office';
+    if (!player) return;
+    if (!limiter.allow('chat', { windowMs: 10000, max: 20 })) return;
+    if (!payload || typeof payload.emoji !== 'string' || !payload.emoji.trim()) return;
+
+    const spaceId = player.spaceId || 'default-office';
     socket.to(`space_${spaceId}`).emit('PLAYER_EMOTE', {
       playerId: socket.id,
       emoji: payload.emoji.trim().slice(0, 8),
@@ -102,9 +127,12 @@ function registerChatHandlers(io, socket, worldState) {
    * Sự kiện PLAYER_CHAT_BUBBLE: Phát lời nhắn thoại hiển thị trực tiếp trên đầu nhân vật
    */
   socket.on('PLAYER_CHAT_BUBBLE', (payload) => {
-    if (!payload || typeof payload.text !== 'string' || !payload.text.trim()) return;
     const player = worldState.getPlayer(socket.id);
-    const spaceId = (player && player.spaceId) || 'default-office';
+    if (!player) return;
+    if (!limiter.allow('chat', { windowMs: 10000, max: 20 })) return;
+    if (!payload || typeof payload.text !== 'string' || !payload.text.trim()) return;
+
+    const spaceId = player.spaceId || 'default-office';
     socket.to(`space_${spaceId}`).emit('PLAYER_CHAT_BUBBLE', {
       playerId: socket.id,
       text: payload.text.trim().slice(0, 120),

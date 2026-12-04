@@ -1,5 +1,5 @@
 // client/webrtcManager.js
-// Quản lý Hội nghị đa phương tiện WebRTC P2P Mesh qua STUN Server (Google STUN)
+// Quản lý Hội nghị đa phương tiện WebRTC P2P Mesh qua STUN/TURN Server
 // Giao thức tầng giao vận: UDP (WebRTC / SRTP) cho Media thời gian thực độ trễ thấp (<100ms)
 
 class WebRTCManager {
@@ -7,18 +7,27 @@ class WebRTCManager {
     this.socket = null;
     this.localStream = null;
     this.placeholderStream = null;
+    this.placeholderAudioCtx = null;
+    this.placeholderOscillator = null;
     this.currentRoomId = null;
 
     // Quản lý các kết nối P2P Full-Mesh: Map<peerSocketId, RTCPeerConnection>
     this.peers = new Map();
     // Quản lý các luồng Media nhận được: Map<peerSocketId, MediaStream>
     this.remoteStreams = new Map();
+    // Hàng đợi ICE Candidate khi gói ICE đến trước Offer/setRemoteDescription
+    this.pendingIceCandidates = new Map();
+    // Bộ đếm grace period khi kết nối tạm gián đoạn ('disconnected')
+    this.disconnectTimers = new Map();
+    this._signalingSocket = null;
+    this._boundSignalHandlers = null;
+    this._rtcConfigLoaded = false;
 
     // Callbacks giao diện
     this.onStreamAdded = null;
     this.onStreamRemoved = null;
 
-    // Cấu hình Google STUN Server phục vụ đục lỗ NAT (NAT Hole Punching)
+    // Cấu hình STUN mặc định (được bổ sung TURN từ /api/rtc-config nếu server có cấu hình)
     this.rtcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -28,13 +37,77 @@ class WebRTCManager {
     };
   }
 
+  async loadRtcConfig() {
+    if (this._rtcConfigLoaded || typeof fetch !== 'function') return;
+    this._rtcConfigLoaded = true;
+    try {
+      const res = await fetch('/api/rtc-config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        this.rtcConfig = { iceServers: data.iceServers };
+      }
+    } catch (_) {}
+  }
+
   /**
    * Khởi tạo WebRTC Manager gắn với Socket.io client
    */
   init(socket, localStream = null) {
     this.socket = socket;
     this.localStream = localStream;
+    this.loadRtcConfig();
     this.setupSignalingListeners();
+  }
+
+  _findSenderByKind(pc, kind) {
+    if (!pc) return null;
+    const senders = pc.getSenders();
+    let sender = senders.find(x => x.track && x.track.kind === kind);
+    if (!sender && typeof pc.getTransceivers === 'function') {
+      const tr = pc.getTransceivers().find(t =>
+        (t.sender && t.sender.track && t.sender.track.kind === kind)
+        || (t.receiver && t.receiver.track && t.receiver.track.kind === kind)
+      );
+      if (tr) sender = tr.sender;
+    }
+    return sender || null;
+  }
+
+  async _renegotiatePeer(pc, peerId) {
+    if (!pc || !this.socket) return;
+    if (pc.signalingState !== 'stable') {
+      pc._needsRenegotiation = true;
+      return;
+    }
+    try {
+      pc._needsRenegotiation = false;
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      this.socket.emit('SIGNAL_OFFER', {
+        targetPeerId: peerId,
+        sdp: offer,
+        roomId: this.currentRoomId
+      });
+    } catch (err) {
+      console.warn('[WebRTC] Renegotiate offer failed:', err);
+    }
+  }
+
+  async _applyTrackForPeers(kind, track, fallbackStream = null) {
+    if (!track) return;
+    const ops = [];
+    const targetStream = fallbackStream || this.localStream || this.getOrCreatePlaceholderStream() || new MediaStream([track]);
+    this.peers.forEach((pc, peerId) => {
+      const sender = this._findSenderByKind(pc, kind);
+      if (sender) {
+        ops.push(sender.replaceTrack(track).catch(err => console.warn(`[WebRTC] replaceTrack ${kind} failed:`, err)));
+      } else if (targetStream) {
+        pc.addTrack(track, targetStream);
+        ops.push(this._renegotiatePeer(pc, peerId));
+      }
+    });
+    await Promise.all(ops);
   }
 
   setLocalStream(stream) {
@@ -42,68 +115,31 @@ class WebRTCManager {
     const replacementVideoTrack = stream
       ? stream.getVideoTracks()[0] || null
       : (this.getOrCreatePlaceholderStream()?.getVideoTracks()[0] || null);
-    const replacementAudioTrack = stream ? stream.getAudioTracks()[0] || null : null;
+    const replacementAudioTrack = stream
+      ? stream.getAudioTracks()[0] || null
+      : (this.getOrCreatePlaceholderStream()?.getAudioTracks()[0] || null);
 
-    // Cập nhật track mới (hoặc khôi phục placeholder khi tắt cam) cho toàn bộ các peer đang kết nối
-    this.peers.forEach((pc, peerId) => {
-      const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
-      const findSenderByKind = (kind) => {
-        const senders = pc.getSenders();
-        let s = senders.find(x => x.track && x.track.kind === kind);
-        if (!s) {
-          const tr = transceivers.find(t =>
-            (t.sender && t.sender.track && t.sender.track.kind === kind)
-            || (t.receiver && t.receiver.track && t.receiver.track.kind === kind)
-          );
-          if (tr) s = tr.sender;
-        }
-        return s;
-      };
-
-      if (replacementVideoTrack) {
-        const vSender = findSenderByKind('video');
-        if (vSender) {
-          vSender.replaceTrack(replacementVideoTrack).catch(err => console.warn('[WebRTC] replaceTrack video failed:', err));
-        } else if (stream) {
-          pc.addTrack(replacementVideoTrack, stream);
-          if (pc.signalingState === 'stable' && this.socket) {
-            pc.createOffer()
-              .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-              .then((offer) => {
-                this.socket.emit('SIGNAL_OFFER', {
-                  targetPeerId: peerId,
-                  sdp: offer,
-                  roomId: this.currentRoomId
-                });
-              })
-              .catch((err) => console.warn('[WebRTC] Renegotiate offer failed:', err));
-          }
-        }
-      }
-      if (replacementAudioTrack) {
-        const aSender = findSenderByKind('audio');
-        if (aSender) {
-          aSender.replaceTrack(replacementAudioTrack).catch(err => console.warn('[WebRTC] replaceTrack audio failed:', err));
-        } else if (stream) {
-          pc.addTrack(replacementAudioTrack, stream);
-        }
-      }
-    });
+    // Cập nhật track mới (hoặc khôi phục placeholder khi tắt cam/mic) cho toàn bộ peer đang kết nối
+    if (replacementVideoTrack) {
+      this._applyTrackForPeers('video', replacementVideoTrack, stream);
+    }
+    if (replacementAudioTrack) {
+      this._applyTrackForPeers('audio', replacementAudioTrack, stream);
+    }
   }
 
   /**
    * Thay thế video track sang luồng chia sẻ màn hình cho tất cả peer đang kết nối
    */
-  async replaceVideoTrackForPeers(videoTrack) {
-    if (!videoTrack) return;
-    const ops = [];
-    this.peers.forEach((pc) => {
-      const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
-      if (sender) {
-        ops.push(sender.replaceTrack(videoTrack).catch(err => console.warn('[WebRTC] replaceTrack failed:', err)));
-      }
-    });
-    await Promise.all(ops);
+  async replaceVideoTrackForPeers(videoTrack, stream = null) {
+    await this._applyTrackForPeers('video', videoTrack, stream);
+  }
+
+  /**
+   * Thay thế audio track (khi chia sẻ âm thanh tab/hệ thống hoặc khôi phục mic)
+   */
+  async replaceAudioTrackForPeers(audioTrack, stream = null) {
+    await this._applyTrackForPeers('audio', audioTrack, stream);
   }
 
   /**
@@ -135,6 +171,8 @@ class WebRTCManager {
           const osc = audioCtx.createOscillator();
           const dst = osc.connect(audioCtx.createMediaStreamDestination());
           osc.start();
+          this.placeholderAudioCtx = audioCtx;
+          this.placeholderOscillator = osc;
           const audioTrack = dst.stream.getAudioTracks()[0];
           if (audioTrack) {
             audioTrack.enabled = false; // mute dummy audio
@@ -164,6 +202,27 @@ class WebRTCManager {
     });
   }
 
+  _clearDisconnectTimer(peerId) {
+    const timer = this.disconnectTimers.get(peerId);
+    if (timer) {
+      clearTimeout(timer);
+      this.disconnectTimers.delete(peerId);
+    }
+  }
+
+  async _flushPendingIce(peerId, pc) {
+    const queued = this.pendingIceCandidates.get(peerId);
+    if (!queued || queued.length === 0 || !pc) return;
+    this.pendingIceCandidates.delete(peerId);
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.warn('[WebRTC] Error flushing queued ICE candidate:', err);
+      }
+    }
+  }
+
   /**
    * Khởi tạo RTCPeerConnection cho 1 Peer cụ thể
    */
@@ -184,7 +243,7 @@ class WebRTCManager {
       });
     }
 
-    // 2. Thu thập ứng viên ICE từ Google STUN và gửi qua Signaling
+    // 2. Thu thập ứng viên ICE từ STUN/TURN và gửi qua Signaling
     pc.onicecandidate = (event) => {
       if (event.candidate && this.socket) {
         this.socket.emit('SIGNAL_ICE', {
@@ -206,10 +265,47 @@ class WebRTCManager {
       }
     };
 
-    // Theo dõi trạng thái kết nối
+    pc.onsignalingstatechange = () => {
+      if (pc.signalingState === 'stable' && pc._needsRenegotiation) {
+        this._renegotiatePeer(pc, peerId);
+      }
+    };
+
+    // Theo dõi trạng thái kết nối kèm grace period & restartIce khi mạng chập chờn
     pc.onconnectionstatechange = () => {
       console.log(`[WebRTC] Peer ${peerId} connection state: ${pc.connectionState}`);
-      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'connected' || pc.connectionState === 'connecting') {
+        this._clearDisconnectTimer(peerId);
+        return;
+      }
+      if (pc.connectionState === 'disconnected') {
+        if (!this.disconnectTimers.has(peerId)) {
+          const timer = setTimeout(() => {
+            this.disconnectTimers.delete(peerId);
+            const curPc = this.peers.get(peerId);
+            if (!curPc) return;
+            if (curPc.connectionState === 'disconnected') {
+              if (typeof curPc.restartIce === 'function') {
+                try { curPc.restartIce(); } catch (_) {}
+              }
+              const finalTimer = setTimeout(() => {
+                this.disconnectTimers.delete(peerId);
+                const checkPc = this.peers.get(peerId);
+                if (checkPc && (checkPc.connectionState === 'disconnected' || checkPc.connectionState === 'failed' || checkPc.connectionState === 'closed')) {
+                  this.removePeer(peerId);
+                }
+              }, 3500);
+              this.disconnectTimers.set(peerId, finalTimer);
+            } else if (curPc.connectionState === 'failed' || curPc.connectionState === 'closed') {
+              this.removePeer(peerId);
+            }
+          }, 1200);
+          this.disconnectTimers.set(peerId, timer);
+        }
+        return;
+      }
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        this._clearDisconnectTimer(peerId);
         this.removePeer(peerId);
       }
     };
@@ -238,10 +334,18 @@ class WebRTCManager {
    */
   setupSignalingListeners() {
     if (!this.socket || this._signalingSocket === this.socket) return;
+
+    // Gỡ listener trên socket cũ nếu khởi tạo lại
+    if (this._signalingSocket && this._boundSignalHandlers) {
+      const oldSock = this._signalingSocket;
+      oldSock.off('SIGNAL_OFFER', this._boundSignalHandlers.onOffer);
+      oldSock.off('SIGNAL_ANSWER', this._boundSignalHandlers.onAnswer);
+      oldSock.off('SIGNAL_ICE', this._boundSignalHandlers.onIce);
+    }
+
     this._signalingSocket = this.socket;
 
-    // Nhận SDP Offer từ người khác
-    this.socket.on('SIGNAL_OFFER', async ({ senderPeerId, sdp, roomId }) => {
+    const onOffer = async ({ senderPeerId, sdp, roomId }) => {
       console.log(`[WebRTC] Received SDP Offer from Peer: ${senderPeerId}`);
       const pc = await this.createPeerConnection(senderPeerId, false);
       try {
@@ -254,6 +358,7 @@ class WebRTCManager {
           await pc.setLocalDescription({ type: 'rollback' });
         }
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await this._flushPendingIce(senderPeerId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         console.log(`[WebRTC] Sending SDP Answer to Peer: ${senderPeerId}`);
@@ -265,40 +370,56 @@ class WebRTCManager {
       } catch (err) {
         console.error('[WebRTC] Error handling SDP Offer:', err);
       }
-    });
+    };
 
-    // Nhận SDP Answer phản hồi
-    this.socket.on('SIGNAL_ANSWER', async ({ senderPeerId, sdp }) => {
+    const onAnswer = async ({ senderPeerId, sdp }) => {
       console.log(`[WebRTC] Received SDP Answer from Peer: ${senderPeerId}`);
       const pc = this.peers.get(senderPeerId);
       if (pc && pc.signalingState === 'have-local-offer') {
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          await this._flushPendingIce(senderPeerId, pc);
         } catch (err) {
           console.error('[WebRTC] Error setting remote description for answer:', err);
         }
       }
-    });
+    };
 
-    // Nhận ICE Candidate
-    this.socket.on('SIGNAL_ICE', async ({ senderPeerId, candidate }) => {
+    const onIce = async ({ senderPeerId, candidate }) => {
+      if (!senderPeerId || !candidate) return;
       const pc = this.peers.get(senderPeerId);
-      if (pc && candidate) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (err) {
-          console.warn('[WebRTC] Error adding ICE candidate:', err);
+      if (!pc || !pc.remoteDescription || !pc.remoteDescription.type) {
+        if (!this.pendingIceCandidates.has(senderPeerId)) {
+          this.pendingIceCandidates.set(senderPeerId, []);
         }
+        const queue = this.pendingIceCandidates.get(senderPeerId);
+        if (queue.length < 64) queue.push(candidate);
+        return;
       }
-    });
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.warn('[WebRTC] Error adding ICE candidate:', err);
+      }
+    };
+
+    this._boundSignalHandlers = { onOffer, onAnswer, onIce };
+    this.socket.on('SIGNAL_OFFER', onOffer);
+    this.socket.on('SIGNAL_ANSWER', onAnswer);
+    this.socket.on('SIGNAL_ICE', onIce);
   }
 
   /**
    * Xóa 1 peer và giải phóng tài nguyên
    */
   removePeer(peerId) {
+    this._clearDisconnectTimer(peerId);
+    this.pendingIceCandidates.delete(peerId);
     if (this.peers.has(peerId)) {
       const pc = this.peers.get(peerId);
+      pc.onconnectionstatechange = null;
+      pc.onicecandidate = null;
+      pc.ontrack = null;
       pc.close();
       this.peers.delete(peerId);
     }
@@ -309,14 +430,28 @@ class WebRTCManager {
   }
 
   /**
-   * Rời phòng họp: Đóng toàn bộ kết nối Mesh
+   * Rời phòng họp: Đóng toàn bộ kết nối Mesh và giải phóng tài nguyên cục bộ
    */
   leaveMeetingRoom() {
     console.log('[WebRTC] Leaving meeting room, closing all P2P connections');
-    this.peers.forEach((pc) => pc.close());
-    this.peers.clear();
-    this.remoteStreams.clear();
+    Array.from(this.peers.keys()).forEach((peerId) => this.removePeer(peerId));
+    this.pendingIceCandidates.clear();
     this.currentRoomId = null;
+
+    if (this.placeholderStream) {
+      this.placeholderStream.getTracks().forEach((t) => {
+        try { t.stop(); } catch (_) {}
+      });
+      this.placeholderStream = null;
+    }
+    if (this.placeholderOscillator) {
+      try { this.placeholderOscillator.stop(); } catch (_) {}
+      this.placeholderOscillator = null;
+    }
+    if (this.placeholderAudioCtx) {
+      try { this.placeholderAudioCtx.close(); } catch (_) {}
+      this.placeholderAudioCtx = null;
+    }
   }
 }
 

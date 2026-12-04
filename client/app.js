@@ -15,6 +15,24 @@ if (typeof io !== 'undefined') {
     console.warn('[Network] Socket connection error:', err.message);
   });
 
+  socket.on('JOIN_ERROR', (errData = {}) => {
+    console.warn('[Network] Join rejected:', errData.code, errData.message);
+    clearMapSession();
+    if (typeof showRoomBannerToast === 'function') {
+      showRoomBannerToast(errData.message || 'Không thể vào phòng.');
+    }
+    if (errData.code === 'ROOM_LOCKED' && window.currentCreatedRoom) {
+      window.currentCreatedRoom.unlocked = false;
+      window.currentCreatedRoom.roomAccessToken = '';
+      if (typeof window.setActiveWorkspaceRoom === 'function') {
+        window.setActiveWorkspaceRoom(window.currentCreatedRoom, { skipUrlSync: true });
+      }
+      if (typeof switchView === 'function') {
+        switchView('prejoin');
+      }
+    }
+  });
+
   socket.on('disconnect', (reason) => {
     console.log('[Network] Disconnected from server:', reason);
     if (window.mapEngineInstance) {
@@ -333,6 +351,12 @@ if (typeof io !== 'undefined') {
   });
 
   // Thông báo khi cố gắng tham gia cuộc gọi đã bị khóa
+  socket.on('CALL_BOARD_SYNC', ({ boardId }) => {
+    if (typeof boardId === 'string' && boardId.trim()) {
+      window.activeHallwayBoardId = boardId.trim();
+    }
+  });
+
   socket.on('PROXIMITY_LOCKED_NOTICE', ({ targetPeerId, message }) => {
     showRoomBannerToast(message || '🔒 Cuộc trò chuyện này đang bị khóa riêng tư.');
   });
@@ -358,7 +382,8 @@ const MOVE_THROTTLE_MS = 33; // 30Hz: Giới hạn tối đa 30 gói tin/giây c
 let lastSentMovement = { x: null, y: null, direction: null, isMoving: false };
 
 function setupNetworkMovementSync() {
-  if (!window.mapEngineInstance) return;
+  if (!window.mapEngineInstance || window.__networkSyncInitialized) return;
+  window.__networkSyncInitialized = true;
 
   window.mapEngineInstance.onMovement = (pos) => {
     if (!socket || !socket.connected || !window.hasReceivedSpawnPos) return;
@@ -1020,6 +1045,7 @@ function hideProximityVideoBar(notifyPeer = true) {
   }
   if (window.activeCallPeers) window.activeCallPeers.clear();
   window.activeProximityPeer = null;
+  window.activeHallwayBoardId = null;
   if (window.lockedCallMemberIds) window.lockedCallMemberIds.clear();
   if (window.isConversationLocked) {
     window.isConversationLocked = false;
@@ -1182,27 +1208,37 @@ function ensureSpaceCameraPeerConnection(peerId) {
 
 function syncSpaceCameraPeerConnections() {
   if (!socket || !socket.connected || !window.webrtcManager) return;
+  const me = window.mapEngineInstance;
+  const myX = me && me.player ? me.player.x : 0;
+  const myY = me && me.player ? me.player.y : 0;
+  const myRoom = me && typeof me.getRoomAtPosition === 'function'
+    ? me.getRoomAtPosition(myX, myY)
+    : (me && me.currentRoom);
+  const myRoomId = myRoom ? myRoom.id : null;
+  const CAMERA_PROXIMITY_PX = 420;
+
   const seen = new Set();
   const candidates = [];
 
-  if (window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
-    window.mapEngineInstance.remotePlayers.forEach((rp) => {
+  if (me && me.remotePlayers) {
+    me.remotePlayers.forEach((rp) => {
       if (rp && rp.id && !rp.isNpc && !seen.has(rp.id)) {
         seen.add(rp.id);
         candidates.push(rp);
       }
     });
   }
-  if (Array.isArray(onlineRemotePlayers)) {
-    onlineRemotePlayers.forEach((p) => {
-      if (p && p.id && !p.isNpc && !seen.has(p.id)) {
-        seen.add(p.id);
-        candidates.push(p);
-      }
-    });
-  }
 
   candidates.forEach((p) => {
+    const inActiveCall = !!(window.activeCallPeers && window.activeCallPeers.has(p.id));
+    const rpRoom = me && typeof me.getRoomAtPosition === 'function'
+      ? me.getRoomAtPosition(p.x || 0, p.y || 0)
+      : null;
+    const sameRoom = Boolean(myRoomId && rpRoom && rpRoom.id === myRoomId);
+    const nearby = Math.hypot((p.x || 0) - myX, (p.y || 0) - myY) <= CAMERA_PROXIMITY_PX;
+
+    if (!inActiveCall && !sameRoom && !nearby) return;
+
     const remoteCamOn = !!(p.isCameraOn || (window.remoteCameraStates && window.remoteCameraStates.get(p.id)));
     if (isCameraOn || remoteCamOn) {
       ensureSpaceCameraPeerConnection(p.id);
@@ -1215,10 +1251,14 @@ window.syncSpaceCameraPeerConnections = syncSpaceCameraPeerConnections;
 
 function setupSpatialRoomDetection() {
   if (!window.mapEngineInstance) return;
-
-  // Initialize WebRTC Manager with socket
   if (window.webrtcManager && socket) {
     window.webrtcManager.init(socket, mediaStream);
+  }
+  if (window.__spatialDetectionInitialized) return;
+  window.__spatialDetectionInitialized = true;
+
+  // Initialize WebRTC Manager callbacks once
+  if (window.webrtcManager) {
     window.webrtcManager.onStreamAdded = (peerId, stream) => {
       renderRemoteVideoTile(peerId, stream);
       if (window.mapEngineInstance && typeof window.mapEngineInstance.getRemoteVideoElementForPeer === 'function') {
@@ -1399,6 +1439,22 @@ function updateCallDockActions(inCall) {
   });
 }
 
+function getLocalClientUid() {
+  try {
+    let uid = localStorage.getItem('gather_client_uid');
+    if (!uid || !/^[a-zA-Z0-9_-]{6,40}$/.test(uid)) {
+      uid = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('gather_client_uid', uid);
+    }
+    return uid;
+  } catch (_) {
+    if (!window.__ephemeralClientUid) {
+      window.__ephemeralClientUid = `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+    return window.__ephemeralClientUid;
+  }
+}
+
 function setupWhiteboardButtons() {
   const dockWbBtn = document.getElementById('dockWhiteboardBtn');
   const dockSsBtn = document.getElementById('dockScreenShareBtn');
@@ -1416,11 +1472,30 @@ function setupWhiteboardButtons() {
         let boardId = currentRoom ? currentRoom.id : 'general';
         let roomName = currentRoom ? currentRoom.name : 'Văn phòng chung';
         if (!currentRoom && socket && socket.id) {
-          const peerIds = window.activeCallPeers && window.activeCallPeers.size > 0
-            ? Array.from(window.activeCallPeers.keys())
-            : (window.activeProximityPeer && window.activeProximityPeer.id ? [window.activeProximityPeer.id] : []);
+          const peerObjs = window.activeCallPeers && window.activeCallPeers.size > 0
+            ? Array.from(window.activeCallPeers.values())
+            : (window.activeProximityPeer ? [window.activeProximityPeer] : []);
+          const peerIds = peerObjs.map(p => p && p.id).filter(Boolean);
           if (peerIds.length > 0) {
-            boardId = `call_${[socket.id, ...peerIds].sort().join('_')}`;
+            if (window.activeHallwayBoardId) {
+              boardId = window.activeHallwayBoardId;
+            } else {
+              const myUid = getLocalClientUid();
+              const peerUids = peerObjs.map((p) => {
+                const rp = me && me.remotePlayers ? me.remotePlayers.get(p.id) : null;
+                return (p && p.clientUid) || (rp && rp.clientUid) || p.id;
+              }).filter(Boolean);
+              const uidPart = [myUid, ...peerUids]
+                .sort()
+                .join('_')
+                .replace(/[^a-zA-Z0-9_-]/g, '_')
+                .slice(0, 110);
+              boardId = `call_${uidPart}`;
+              window.activeHallwayBoardId = boardId;
+            }
+            if (socket.connected) {
+              socket.emit('CALL_BOARD_SYNC', { targetPeerIds: peerIds, boardId });
+            }
             roomName = peerIds.length > 1
               ? `Cuộc gọi nhóm (${peerIds.length + 1} người)`
               : `Cuộc gọi với ${(window.activeProximityPeer && window.activeProximityPeer.name) || 'Đồng nghiệp'}`;
@@ -1664,8 +1739,12 @@ async function startScreenShareFromSelection() {
   if (videoTrack) {
     videoTrack.onended = () => stopScreenShare(true);
     if (window.webrtcManager && typeof window.webrtcManager.replaceVideoTrackForPeers === 'function') {
-      window.webrtcManager.replaceVideoTrackForPeers(videoTrack);
+      window.webrtcManager.replaceVideoTrackForPeers(videoTrack, stream);
     }
+  }
+  const shareAudioTrack = shareAudio ? stream.getAudioTracks()[0] : null;
+  if (shareAudioTrack && window.webrtcManager && typeof window.webrtcManager.replaceAudioTrackForPeers === 'function') {
+    window.webrtcManager.replaceAudioTrackForPeers(shareAudioTrack, stream);
   }
 
   // Show presentation stage locally
@@ -1725,7 +1804,11 @@ function stopScreenShare(notifyPeer = true) {
     const restoreStream = mediaStream || window.webrtcManager.localStream || window.webrtcManager.getOrCreatePlaceholderStream();
     const restoreTrack = restoreStream && restoreStream.getVideoTracks ? restoreStream.getVideoTracks()[0] : null;
     if (restoreTrack && typeof window.webrtcManager.replaceVideoTrackForPeers === 'function') {
-      window.webrtcManager.replaceVideoTrackForPeers(restoreTrack);
+      window.webrtcManager.replaceVideoTrackForPeers(restoreTrack, restoreStream);
+    }
+    const restoreAudioTrack = restoreStream && restoreStream.getAudioTracks ? restoreStream.getAudioTracks()[0] : null;
+    if (restoreAudioTrack && typeof window.webrtcManager.replaceAudioTrackForPeers === 'function') {
+      window.webrtcManager.replaceAudioTrackForPeers(restoreAudioTrack, restoreStream);
     }
   }
 
@@ -2210,8 +2293,10 @@ function emitPendingAutoJoinIfReady() {
 
   socket.emit('PLAYER_JOIN', {
     name: pending.name,
+    clientUid: getLocalClientUid(),
     spaceId: pending.spaceId || 'default-office',
     roomPreset: pending.roomPreset || 'reception',
+    roomAccessToken: pending.roomAccessToken || '',
     email: (window.currentAuthUser && window.currentAuthUser.email) || '',
     avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
     characterId: pending.characterId || 'char_1',
@@ -2286,11 +2371,25 @@ function restoreInitialRoute() {
       if (typeof window.setOfflineMode === 'function') {
         window.setOfflineMode(false, { skipEmit: true, silent: true });
       }
-      switchView(targetView, {
-        replaceHistory: true,
-        roomSlug: spaceId !== 'default-office' ? spaceId : ''
-      });
-      emitPendingAutoJoinIfReady();
+      const displayRoomName = savedSession.roomName || (spaceId !== 'default-office' ? spaceId : 'Phòng họp của QV');
+      const applyRestoredView = () => {
+        switchView(targetView, {
+          replaceHistory: true,
+          roomSlug: spaceId !== 'default-office' ? spaceId : ''
+        });
+        emitPendingAutoJoinIfReady();
+      };
+      if (targetView === 'office' && typeof window.showRoomLoadingScreen === 'function') {
+        window.showRoomLoadingScreen({
+          mode: 'rejoin',
+          roomName: displayRoomName,
+          presetLabel: roomPreset,
+          durationMs: 800,
+          onMidpoint: applyRestoredView
+        });
+      } else {
+        applyRestoredView();
+      }
       return;
     }
 
@@ -2424,6 +2523,9 @@ function switchView(viewName, options = {}) {
     if (officeView) officeView.classList.remove('hidden');
     if (window.mapEngineInstance) {
       window.mapEngineInstance.resizeCanvas();
+      if (typeof window.mapEngineInstance.resumeLoop === 'function') {
+        window.mapEngineInstance.resumeLoop();
+      }
       setTimeout(() => window.mapEngineInstance.resizeCanvas(), 50);
     }
   } else if (viewName === 'chat') {
@@ -2437,6 +2539,12 @@ function switchView(viewName, options = {}) {
     if (activityView) activityView.classList.remove('hidden');
   } else {
     if (prejoinView) prejoinView.classList.remove('hidden');
+    if (typeof window.startCharacterPreviewLoop === 'function') {
+      window.startCharacterPreviewLoop();
+    }
+  }
+  if (viewName !== 'prejoin' && typeof window.stopCharacterPreviewLoop === 'function') {
+    window.stopCharacterPreviewLoop();
   }
 
   document.title = VIEW_TITLES[viewName] || VIEW_TITLES.landing;
@@ -2474,6 +2582,164 @@ function switchView(viewName, options = {}) {
 
 window.switchView = switchView;
 window.resolveViewFromLocation = resolveViewFromLocation;
+
+// Room Creation & Entry Loading Transition Screen
+let activeRoomTransitionController = null;
+
+/**
+ * Displays a brief, themed loading page when creating or entering a room.
+ * Invokes `onMidpoint` while the overlay covers the viewport so view switches
+ * and canvas resizing settle cleanly before fading out.
+ */
+function showRoomLoadingScreen(options = {}) {
+  const screen = document.getElementById('roomTransitionScreen');
+  const onMidpoint = typeof options.onMidpoint === 'function' ? options.onMidpoint : null;
+
+  if (!screen) {
+    if (onMidpoint) onMidpoint();
+    return Promise.resolve();
+  }
+
+  if (activeRoomTransitionController) {
+    activeRoomTransitionController.cancel();
+    activeRoomTransitionController = null;
+  }
+
+  const mode = options.mode || 'enter'; // 'create' | 'enter' | 'rejoin'
+  const roomName = String(options.roomName || 'Gather Space').trim() || 'Gather Space';
+  const presetLabel = String(options.presetLabel || '').trim();
+  const durationMs = Math.max(500, Number(options.durationMs) || 1000);
+
+  const statusLabelEl = document.getElementById('rtStatusLabel');
+  const titleEl = document.getElementById('rtRoomTitle');
+  const stepEl = document.getElementById('rtStepText');
+  const fillEl = document.getElementById('rtProgressFill');
+  const pctEl = document.getElementById('rtProgressPct');
+  const presetChipEl = document.getElementById('rtPresetChip');
+
+  const PRESET_LABELS = {
+    boardroom: 'Grand Meeting Hall',
+    coworking: 'Co-working Hub',
+    cafe: 'Pantry & Cafe Lounge',
+    zen: 'Zen Koi Garden',
+    reception: 'Văn phòng ảo 2D'
+  };
+
+  const MODE_CONFIG = {
+    create: {
+      badge: 'Đang khởi tạo phòng',
+      steps: [
+        'Đang tạo không gian và thiết lập quyền truy cập...',
+        'Đang chuẩn bị bảng trắng và kênh cộng tác...',
+        'Hoàn tất! Đang mở phòng chờ...'
+      ]
+    },
+    rejoin: {
+      badge: 'Đang khôi phục phiên',
+      steps: [
+        'Đang kết nối lại máy chủ không gian...',
+        'Đang đồng bộ vị trí và bản đồ văn phòng...',
+        'Sẵn sàng quay lại phòng!'
+      ]
+    },
+    enter: {
+      badge: 'Đang vào phòng',
+      steps: [
+        'Đang kết nối không gian và âm thanh...',
+        'Đang tải bản đồ văn phòng và thành viên...',
+        'Chào mừng bạn bước vào phòng!'
+      ]
+    }
+  };
+
+  const cfg = MODE_CONFIG[mode] || MODE_CONFIG.enter;
+  if (statusLabelEl) statusLabelEl.textContent = cfg.badge;
+  if (titleEl) titleEl.textContent = roomName;
+  if (stepEl) stepEl.textContent = cfg.steps[0];
+  if (presetChipEl) {
+    presetChipEl.textContent = PRESET_LABELS[presetLabel] || presetLabel || 'Không gian 2D';
+  }
+  if (fillEl) fillEl.style.width = '0%';
+  if (pctEl) pctEl.textContent = '0%';
+
+  let isDark = false;
+  try {
+    const landingEl = document.getElementById('landingView');
+    isDark = (landingEl && landingEl.classList.contains('gs-dark'))
+      || localStorage.getItem('gs_landing_theme') === 'dark';
+  } catch (_) {}
+  screen.classList.toggle('rt-dark', isDark);
+
+  screen.classList.remove('hidden', 'is-leaving', 'is-visible');
+  void screen.offsetWidth;
+  screen.classList.add('is-visible');
+
+  return new Promise((resolve) => {
+    let cancelled = false;
+    let rafId = null;
+    let hideTimer = null;
+    let midpointFired = false;
+    let lastStepIdx = 0;
+    const startTs = performance.now();
+
+    const cleanup = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (hideTimer) clearTimeout(hideTimer);
+    };
+
+    activeRoomTransitionController = {
+      cancel: () => {
+        cancelled = true;
+        cleanup();
+        resolve();
+      }
+    };
+
+    const tick = (now) => {
+      if (cancelled) return;
+      const elapsed = now - startTs;
+      const linear = Math.min(1, elapsed / durationMs);
+      // Smooth ease-out curve so progress feels natural
+      const eased = 1 - Math.pow(1 - linear, 2.2);
+      const pct = Math.round(eased * 100);
+
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct}%`;
+
+      if (!midpointFired && linear >= 0.45) {
+        midpointFired = true;
+        if (onMidpoint) {
+          try { onMidpoint(); } catch (err) { console.error('[RoomTransition] midpoint error:', err); }
+        }
+      }
+
+      const nextStepIdx = linear < 0.42 ? 0 : (linear < 0.82 ? 1 : 2);
+      if (nextStepIdx !== lastStepIdx && stepEl) {
+        lastStepIdx = nextStepIdx;
+        stepEl.textContent = cfg.steps[nextStepIdx];
+      }
+
+      if (linear < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        screen.classList.add('is-leaving');
+        screen.classList.remove('is-visible');
+        hideTimer = setTimeout(() => {
+          if (cancelled) return;
+          screen.classList.add('hidden');
+          screen.classList.remove('is-leaving');
+          if (activeRoomTransitionController) {
+            activeRoomTransitionController = null;
+          }
+          resolve();
+        }, 280);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+  });
+}
+window.showRoomLoadingScreen = showRoomLoadingScreen;
 
 function updateUserNames(name) {
   userDisplayNames.forEach(el => {
@@ -3692,7 +3958,10 @@ window.addEventListener('pageshow', (event) => {
   }
 });
 
-// Camera Toggle with real getUserMedia
+// Camera & Microphone Controls with real getUserMedia & enumerateDevices
+let selectedMicDeviceId = '';
+let selectedCamDeviceId = '';
+
 async function toggleCamera() {
   if (isCameraOn) {
     stopCameraStream();
@@ -3700,8 +3969,15 @@ async function toggleCamera() {
     updateCameraUI(false);
   } else {
     try {
+      const videoConstraint = selectedCamDeviceId
+        ? { deviceId: { exact: selectedCamDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { width: { ideal: 1280 }, height: { ideal: 720 } };
+      const audioConstraint = isMicOn
+        ? (selectedMicDeviceId ? { deviceId: { exact: selectedMicDeviceId } } : true)
+        : false;
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: videoConstraint,
+        audio: audioConstraint
       });
       mediaStream = stream;
       webcamVideo.srcObject = stream;
@@ -3829,10 +4105,34 @@ function updateCameraUI(enabled) {
   }
 }
 
-// Microphone Toggle
-function toggleMicrophone() {
+// Microphone Toggle with real audio track control
+async function toggleMicrophone() {
   isMicOn = !isMicOn;
   updateMicrophoneUI(isMicOn);
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return;
+  try {
+    if (isMicOn) {
+      if (mediaStream && mediaStream.getAudioTracks().length > 0) {
+        mediaStream.getAudioTracks().forEach(t => { t.enabled = true; });
+      } else {
+        const audioConstraint = selectedMicDeviceId ? { deviceId: { exact: selectedMicDeviceId } } : true;
+        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+        const newAudioTrack = audioStream.getAudioTracks()[0];
+        if (newAudioTrack) {
+          if (!mediaStream) mediaStream = new MediaStream();
+          mediaStream.addTrack(newAudioTrack);
+          if (window.webrtcManager && typeof window.webrtcManager.replaceAudioTrackForPeers === 'function') {
+            window.webrtcManager.replaceAudioTrackForPeers(newAudioTrack, mediaStream);
+          }
+        }
+      }
+    } else if (mediaStream) {
+      mediaStream.getAudioTracks().forEach(t => { t.enabled = false; });
+    }
+  } catch (err) {
+    console.warn('Microphone access denied or unavailable:', err);
+  }
 }
 
 function updateMicrophoneUI(enabled) {
@@ -3861,37 +4161,136 @@ function updateMicrophoneUI(enabled) {
   }
 }
 
-// Device Selection Popup
-function openDeviceMenu(type) {
+async function switchMediaDevice(type, deviceId) {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return;
+  if (type === 'mic') {
+    selectedMicDeviceId = deviceId || '';
+    if (!isMicOn) return;
+    try {
+      const aStream = await navigator.mediaDevices.getUserMedia({
+        audio: selectedMicDeviceId ? { deviceId: { exact: selectedMicDeviceId } } : true
+      });
+      const nextTrack = aStream.getAudioTracks()[0];
+      if (!nextTrack) return;
+      if (mediaStream) {
+        mediaStream.getAudioTracks().forEach(t => {
+          mediaStream.removeTrack(t);
+          t.stop();
+        });
+        mediaStream.addTrack(nextTrack);
+      } else {
+        mediaStream = aStream;
+      }
+      if (window.webrtcManager && typeof window.webrtcManager.replaceAudioTrackForPeers === 'function') {
+        await window.webrtcManager.replaceAudioTrackForPeers(nextTrack, mediaStream);
+      }
+    } catch (err) {
+      console.warn('[Media] Failed to switch microphone:', err);
+    }
+  } else {
+    selectedCamDeviceId = deviceId || '';
+    if (!isCameraOn) return;
+    try {
+      const vStream = await navigator.mediaDevices.getUserMedia({
+        video: selectedCamDeviceId
+          ? { deviceId: { exact: selectedCamDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      const nextTrack = vStream.getVideoTracks()[0];
+      if (!nextTrack) return;
+      if (mediaStream) {
+        mediaStream.getVideoTracks().forEach(t => {
+          mediaStream.removeTrack(t);
+          t.stop();
+        });
+        mediaStream.addTrack(nextTrack);
+      } else {
+        mediaStream = vStream;
+      }
+      if (webcamVideo) {
+        webcamVideo.srcObject = mediaStream;
+        webcamVideo.play().catch(() => {});
+      }
+      const officeVideo = document.getElementById('officeWebcamStream');
+      if (officeVideo) {
+        officeVideo.srcObject = mediaStream;
+        officeVideo.play().catch(() => {});
+      }
+      const localCallVideo = document.getElementById('localCallVideo');
+      if (localCallVideo && isCameraOn) {
+        localCallVideo.srcObject = mediaStream;
+        localCallVideo.play().catch(() => {});
+      }
+      if (window.webrtcManager && typeof window.webrtcManager.replaceVideoTrackForPeers === 'function') {
+        await window.webrtcManager.replaceVideoTrackForPeers(nextTrack, mediaStream);
+      }
+    } catch (err) {
+      console.warn('[Media] Failed to switch camera:', err);
+    }
+  }
+}
+
+// Real Device Selection Popup backed by navigator.mediaDevices.enumerateDevices()
+async function openDeviceMenu(type) {
   if (activeDropdown === type) {
     closeDeviceMenu();
     return;
   }
   activeDropdown = type;
+  if (!deviceDropdown || !deviceList || !dropdownTitle) return;
   deviceDropdown.classList.remove('hidden');
+  dropdownTitle.textContent = type === 'mic' ? 'Chọn Microphone' : 'Chọn Camera';
+  deviceList.textContent = '';
 
-  if (type === 'mic') {
-    dropdownTitle.textContent = 'Chọn Microphone';
-    deviceList.innerHTML = `
-      <div class="dropdown-item selected">Default Microphone (Internal Mic) &#10003;</div>
-      <div class="dropdown-item">Headset Microphone (Audio Device)</div>
-      <div class="dropdown-item">Realtek High Definition Audio</div>
-    `;
-  } else {
-    dropdownTitle.textContent = 'Chọn Camera';
-    deviceList.innerHTML = `
-      <div class="dropdown-item selected">Integrated Camera (HD Webcam) &#10003;</div>
-      <div class="dropdown-item">OBS Virtual Camera</div>
-    `;
+  const loadingEl = document.createElement('div');
+  loadingEl.className = 'dropdown-item';
+  loadingEl.textContent = 'Đang dò thiết bị...';
+  deviceList.appendChild(loadingEl);
+
+  let devices = [];
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const targetKind = type === 'mic' ? 'audioinput' : 'videoinput';
+      devices = all.filter((d) => d.kind === targetKind);
+    } catch (err) {
+      console.warn('[Media] enumerateDevices failed:', err);
+    }
   }
 
-  const items = deviceList.querySelectorAll('.dropdown-item');
-  items.forEach(item => {
-    item.addEventListener('click', () => {
-      items.forEach(i => i.classList.remove('selected'));
-      item.classList.add('selected');
-      setTimeout(closeDeviceMenu, 250);
+  if (activeDropdown !== type) return;
+  deviceList.textContent = '';
+
+  if (devices.length === 0) {
+    const emptyEl = document.createElement('div');
+    emptyEl.className = 'dropdown-item selected';
+    emptyEl.textContent = type === 'mic' ? 'Thiết bị Microphone mặc định' : 'Thiết bị Camera mặc định';
+    deviceList.appendChild(emptyEl);
+    return;
+  }
+
+  const currentSelected = type === 'mic' ? selectedMicDeviceId : selectedCamDeviceId;
+  devices.forEach((dev, idx) => {
+    const isSelected = currentSelected ? dev.deviceId === currentSelected : idx === 0;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = `dropdown-item${isSelected ? ' selected' : ''}`;
+    const fallbackLabel = type === 'mic' ? `Microphone ${idx + 1}` : `Camera ${idx + 1}`;
+    const label = (dev.label && dev.label.trim()) ? dev.label.trim() : fallbackLabel;
+    item.textContent = isSelected ? `${label} ✓` : label;
+    item.addEventListener('click', async () => {
+      deviceList.querySelectorAll('.dropdown-item').forEach((el, j) => {
+        el.classList.remove('selected');
+        el.textContent = el.textContent.replace(/\s*✓$/, '');
+        if (j === idx) {
+          el.classList.add('selected');
+          el.textContent = `${label} ✓`;
+        }
+      });
+      await switchMediaDevice(type, dev.deviceId);
+      setTimeout(closeDeviceMenu, 180);
     });
+    deviceList.appendChild(item);
   });
 }
 
@@ -4043,12 +4442,20 @@ function setupCharacterSelection() {
     });
   }
 
+  function stopPreviewLoop() {
+    if (charAnimTimer) {
+      clearInterval(charAnimTimer);
+      charAnimTimer = null;
+    }
+  }
+
   function startPreviewLoop() {
     if (!charCanvas) return;
+    const prejoin = document.getElementById('prejoinView');
+    if (prejoin && prejoin.classList.contains('hidden')) return;
     const ctx = charCanvas.getContext('2d');
 
-    if (charAnimTimer) clearInterval(charAnimTimer);
-
+    stopPreviewLoop();
     charAnimTimer = setInterval(() => {
       charAnimFrame = (charAnimFrame + 1) % 4;
       drawPreviewFrame(ctx);
@@ -4057,12 +4464,17 @@ function setupCharacterSelection() {
     drawPreviewFrame(ctx);
   }
 
+  window.startCharacterPreviewLoop = startPreviewLoop;
+  window.stopCharacterPreviewLoop = stopPreviewLoop;
+
   selectCharacter(currentCharacterIndex);
   startPreviewLoop();
 }
 
 // Handle Join
 async function handleJoin() {
+  if (window.__isJoiningOffice) return;
+
   const name = userNameInput ? userNameInput.value.trim() : '';
   if (!name) {
     const errEl = document.getElementById('userNameError');
@@ -4109,6 +4521,7 @@ async function handleJoin() {
       }
       if (passErr) passErr.classList.add('hidden');
       activeRoom.unlocked = true;
+      activeRoom.roomAccessToken = verifyData.roomAccessToken || '';
     } catch {
       if (passErr) {
         passErr.textContent = 'Network error verifying passcode.';
@@ -4118,99 +4531,122 @@ async function handleJoin() {
     }
   }
 
+  window.__isJoiningOffice = true;
   try {
-    localStorage.removeItem('gather_user_name');
-  } catch (e) {}
-  updateUserNames(name);
-
-  let selectedCharacter = null;
-  // Set character on map engine
-  if (typeof CHARACTERS !== 'undefined' && CHARACTERS[currentCharacterIndex]) {
-    const c = CHARACTERS[currentCharacterIndex];
-    selectedCharacter = c;
     try {
-      localStorage.setItem('gather_selected_character', c.id);
+      localStorage.removeItem('gather_user_name');
     } catch (e) {}
-    if (window.mapEngineInstance) {
-      if (typeof window.mapEngineInstance.setPlayerCharacter === 'function') {
-        window.mapEngineInstance.setPlayerCharacter(c.sprite);
-      }
-      if (typeof window.mapEngineInstance.setPlayerName === 'function') {
-        window.mapEngineInstance.setPlayerName(name);
-      }
-      if (typeof window.mapEngineInstance.setCameraActive === 'function') {
-        window.mapEngineInstance.setCameraActive(isCameraOn, mediaStream);
+    updateUserNames(name);
+
+    let selectedCharacter = null;
+    // Set character on map engine
+    if (typeof CHARACTERS !== 'undefined' && CHARACTERS[currentCharacterIndex]) {
+      const c = CHARACTERS[currentCharacterIndex];
+      selectedCharacter = c;
+      try {
+        localStorage.setItem('gather_selected_character', c.id);
+      } catch (e) {}
+      if (window.mapEngineInstance) {
+        if (typeof window.mapEngineInstance.setPlayerCharacter === 'function') {
+          window.mapEngineInstance.setPlayerCharacter(c.sprite);
+        }
+        if (typeof window.mapEngineInstance.setPlayerName === 'function') {
+          window.mapEngineInstance.setPlayerName(name);
+        }
+        if (typeof window.mapEngineInstance.setCameraActive === 'function') {
+          window.mapEngineInstance.setCameraActive(isCameraOn, mediaStream);
+        }
       }
     }
-  }
 
-  const activeSpaceId = (activeRoom && activeRoom.slug) || new URLSearchParams(window.location.search).get('room') || 'default-office';
-  const activePreset = (activeRoom && activeRoom.preset) || 'reception';
-  const charId = selectedCharacter ? selectedCharacter.id : 'char_1';
-  const charSprite = selectedCharacter ? selectedCharacter.sprite : 'assets/characters/char_1_dev.png';
+    const activeSpaceId = (activeRoom && activeRoom.slug) || new URLSearchParams(window.location.search).get('room') || 'default-office';
+    const activePreset = (activeRoom && activeRoom.preset) || 'reception';
+    const activeRoomDisplayName = (activeRoom && activeRoom.name) || (activeSpaceId !== 'default-office' ? activeSpaceId : 'Phòng họp của QV');
+    const charId = selectedCharacter ? selectedCharacter.id : 'char_1';
+    const charSprite = selectedCharacter ? selectedCharacter.sprite : 'assets/characters/char_1_dev.png';
 
-  if (window.mapEngineInstance && typeof window.mapEngineInstance.resetToDefaultSpawn === 'function') {
-    window.mapEngineInstance.resetToDefaultSpawn();
-  }
-
-  saveMapSession({
-    joined: true,
-    name,
-    spaceId: activeSpaceId,
-    roomPreset: activePreset,
-    roomName: (activeRoom && activeRoom.name) || '',
-    characterId: charId,
-    sprite: charSprite
-  });
-
-  // Network: Emit PLAYER_JOIN to Server (TCP via WebSocket)
-  if (socket && socket.connected) {
-    window.__pendingAutoJoinData = null;
-    socket.emit('PLAYER_JOIN', {
-      name: name,
-      spaceId: activeSpaceId,
-      roomPreset: activePreset,
-      email: (window.currentAuthUser && window.currentAuthUser.email) || '',
-      avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
-      characterId: charId,
-      sprite: charSprite,
-      x: 1952,
-      y: 2432,
-      direction: 'up',
-      isCameraOn: !!isCameraOn
-    });
-    if (isCameraOn && mediaStream) {
-      const officeVideo = document.getElementById('officeWebcamStream');
-      if (officeVideo) {
-        officeVideo.srcObject = mediaStream;
-        officeVideo.play().catch(() => {});
+    const enterOfficeScene = () => {
+      if (window.mapEngineInstance && typeof window.mapEngineInstance.resetToDefaultSpawn === 'function') {
+        window.mapEngineInstance.resetToDefaultSpawn();
       }
-      if (window.webrtcManager) {
-        window.webrtcManager.setLocalStream(mediaStream);
+
+      saveMapSession({
+        joined: true,
+        name,
+        spaceId: activeSpaceId,
+        roomPreset: activePreset,
+        roomName: (activeRoom && activeRoom.name) || '',
+        characterId: charId,
+        sprite: charSprite
+      });
+
+      // Network: Emit PLAYER_JOIN to Server (TCP via WebSocket)
+      if (socket && socket.connected) {
+        window.__pendingAutoJoinData = null;
+        socket.emit('PLAYER_JOIN', {
+          name: name,
+          clientUid: getLocalClientUid(),
+          spaceId: activeSpaceId,
+          roomPreset: activePreset,
+          roomAccessToken: (activeRoom && activeRoom.roomAccessToken) || '',
+          email: (window.currentAuthUser && window.currentAuthUser.email) || '',
+          avatarUrl: (window.currentAuthUser && window.currentAuthUser.avatarUrl) || '',
+          characterId: charId,
+          sprite: charSprite,
+          x: 1952,
+          y: 2432,
+          direction: 'up',
+          isCameraOn: !!isCameraOn
+        });
+        if (isCameraOn && mediaStream) {
+          const officeVideo = document.getElementById('officeWebcamStream');
+          if (officeVideo) {
+            officeVideo.srcObject = mediaStream;
+            officeVideo.play().catch(() => {});
+          }
+          if (window.webrtcManager) {
+            window.webrtcManager.setLocalStream(mediaStream);
+          }
+          socket.emit('CAMERA_STATE', { isCameraOn: true });
+        }
+      } else {
+        window.__pendingAutoJoinData = {
+          name,
+          spaceId: activeSpaceId,
+          roomPreset: activePreset,
+          roomAccessToken: (activeRoom && activeRoom.roomAccessToken) || '',
+          characterId: charId,
+          sprite: charSprite
+        };
       }
-      socket.emit('CAMERA_STATE', { isCameraOn: true });
-    }
-  } else {
-    window.__pendingAutoJoinData = {
-      name,
-      spaceId: activeSpaceId,
-      roomPreset: activePreset,
-      characterId: charId,
-      sprite: charSprite
+
+      setupNetworkMovementSync();
+      setupSpatialRoomDetection();
+      if (typeof window.setOfflineMode === 'function') {
+        window.setOfflineMode(false, { skipEmit: true, silent: true });
+      }
+      switchView('office', { roomSlug: activeSpaceId !== 'default-office' ? activeSpaceId : '' });
+      updateOnlineRoster();
     };
-  }
 
-  setupNetworkMovementSync();
-  setupSpatialRoomDetection();
-  if (typeof window.setOfflineMode === 'function') {
-    window.setOfflineMode(false, { skipEmit: true, silent: true });
-  }
-  switchView('office', { roomSlug: activeSpaceId !== 'default-office' ? activeSpaceId : '' });
-  updateOnlineRoster();
+    if (typeof window.showRoomLoadingScreen === 'function') {
+      await window.showRoomLoadingScreen({
+        mode: 'enter',
+        roomName: activeRoomDisplayName,
+        presetLabel: activePreset,
+        durationMs: 1100,
+        onMidpoint: enterOfficeScene
+      });
+    } else {
+      enterOfficeScene();
+    }
 
-  // Trigger celestial glowing summoning spawn effect for local player
-  if (window.mapEngineInstance && typeof window.mapEngineInstance.triggerSpawnEffect === 'function') {
-    window.mapEngineInstance.triggerSpawnEffect(1952, 2432, window.mapEngineInstance.player, true);
+    // Trigger celestial glowing summoning spawn effect once the loading curtain reveals the office
+    if (window.mapEngineInstance && typeof window.mapEngineInstance.triggerSpawnEffect === 'function') {
+      window.mapEngineInstance.triggerSpawnEffect(1952, 2432, window.mapEngineInstance.player, true);
+    }
+  } finally {
+    window.__isJoiningOffice = false;
   }
 }
 window.handleJoin = handleJoin;
@@ -5349,12 +5785,124 @@ function setupGatherAvatarDropdown() {
 window.setOfflineMode = setOfflineMode;
 window.leaveWorkspaceToRoomSelector = leaveWorkspaceToRoomSelector;
 
+function setupMockAndUtilityBindings() {
+  // Replace inline alert() stubs with clean non-blocking toast feedback
+  document.querySelectorAll('.onboarding-card').forEach((card, idx) => {
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    const triggerMsg = () => {
+      const msg = idx === 0
+        ? '💡 Mẹo onboarding: Chia sẻ link phòng ở nút Invite để đồng đội vào họp ngay.'
+        : '🏢 Tham khảo: Nhóm thường họp ở Grand Meeting Hall và vẽ sơ đồ trên Bảng trắng.';
+      showRoomBannerToast(msg);
+    };
+    card.addEventListener('click', triggerMsg);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        triggerMsg();
+      }
+    });
+  });
+
+  document.querySelectorAll('.connect-google-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showRoomBannerToast('📅 Lịch đang đồng bộ với tài khoản Google của phiên hiện tại.');
+    });
+  });
+
+  document.querySelectorAll('.cal-new-meeting-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showRoomBannerToast('📆 Bạn có thể mời đồng đội họp trực tiếp bằng nút Invite ở thanh bên trái.');
+    });
+  });
+
+  document.querySelectorAll('.activity-item-card').forEach((card) => {
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    const toggleRead = () => card.classList.toggle('unread');
+    card.addEventListener('click', toggleRead);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleRead();
+      }
+    });
+  });
+
+  // Wire Search dock buttons & Ctrl+K to office people search
+  const openSearchFocus = () => {
+    if (window.currentActiveView !== 'office') switchView('office');
+    setTimeout(() => {
+      const input = document.getElementById('peopleSearchInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 40);
+  };
+  document.querySelectorAll('.dock-item[title*="Search"] .dock-btn').forEach((btn) => {
+    btn.addEventListener('click', openSearchFocus);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (isWorkspaceView(window.currentActiveView)) {
+        e.preventDefault();
+        openSearchFocus();
+      }
+    }
+  });
+
+  // Wire right-toolbar Locate / Avatar / Menu buttons & dock Settings/Rewards
+  const locateBtn = document.querySelector('.widget-right-toolbar .tool-squircle-btn[title="Vị trí"]');
+  if (locateBtn) {
+    locateBtn.addEventListener('click', () => {
+      if (window.mapEngineInstance && window.mapEngineInstance.player) {
+        window.mapEngineInstance.camera.x = window.mapEngineInstance.player.x;
+        window.mapEngineInstance.camera.y = window.mapEngineInstance.player.y;
+        window.mapEngineInstance.clampCamera();
+      }
+    });
+  }
+  const avatarBtn = document.querySelector('.widget-right-toolbar .tool-cap-btn[title="Avatar"]');
+  if (avatarBtn) {
+    avatarBtn.addEventListener('click', () => {
+      switchView('prejoin');
+    });
+  }
+  document.querySelectorAll('.dock-item[title="Settings"] .dock-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const micCount = isMicOn ? 'Đang bật' : 'Đang tắt';
+      const camCount = isCameraOn ? 'Đang bật' : 'Đang tắt';
+      showRoomBannerToast(`⚙️ Thiết bị: Micro (${micCount}) · Camera (${camCount}). Nhấn mũi tên cạnh Mic/Cam để đổi thiết bị.`);
+    });
+  });
+  document.querySelectorAll('.dock-item[title="Rewards"] .dock-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showRoomBannerToast('🏆 Không gian cộng tác Gather Space — Chúc bạn có buổi họp hiệu quả!');
+    });
+  });
+
+  // Keyboard activation for clickable non-button list rows (delegated)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const target = e.target;
+    if (!target || !target.matches) return;
+    if (target.matches('.channel-item, .online-user-item, .dm-user-item')) {
+      e.preventDefault();
+      target.click();
+    }
+  });
+}
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
     setupWorkspaceInviteUI();
     setupGatherAvatarDropdown();
+    setupMockAndUtilityBindings();
   });
 } else {
   setupWorkspaceInviteUI();
   setupGatherAvatarDropdown();
+  setupMockAndUtilityBindings();
 }

@@ -2,6 +2,10 @@
 // Máy chủ Báo hiệu WebRTC (Signaling Broker qua WebSocket)
 // Chuyển tiếp các gói tin bắt tay kết nối P2P: SDP Offer, SDP Answer và ICE Candidates
 
+const { resolveSameSpaceTarget, getSocketRateLimiter } = require('../core/rateLimiter');
+
+const LOCK_CALL_PROXIMITY_PX = 320;
+
 function getLockedPeersSet(player) {
   const ids = new Set();
   if (!player || !player.isCallLocked) return ids;
@@ -10,6 +14,16 @@ function getLockedPeersSet(player) {
   }
   if (player.callLockedWith) ids.add(player.callLockedWith);
   return ids;
+}
+
+function isPairInActiveCallRange(sender, target) {
+  if (!sender || !target) return false;
+  if (getLockedPeersSet(sender).has(target.id)) return true;
+  if (sender.currentRoom && target.currentRoom && sender.currentRoom === target.currentRoom) return true;
+  if (sender.isSitting && target.isSitting) {
+    return Math.hypot((sender.x || 0) - (target.x || 0), (sender.y || 0) - (target.y || 0)) <= LOCK_CALL_PROXIMITY_PX;
+  }
+  return Math.hypot((sender.x || 0) - (target.x || 0), (sender.y || 0) - (target.y || 0)) <= LOCK_CALL_PROXIMITY_PX;
 }
 
 function isPairBlockedByLock(worldState, idA, idB) {
@@ -120,19 +134,24 @@ function releasePeerFromLockedGroup(io, worldState, leavingId, onlyPartnerId = n
 }
 
 function registerSignalHandlers(io, socket, worldState) {
+  const limiter = getSocketRateLimiter(socket);
+
   /**
    * SIGNAL_OFFER: Peer A gửi SDP Offer tới Peer B
    * Payload: { targetPeerId: string, sdp: RTCSessionDescriptionInit, roomId: string }
    */
   socket.on('SIGNAL_OFFER', (payload) => {
-    if (!payload || !payload.targetPeerId || !payload.sdp) return;
-    if (isPairBlockedByLock(worldState, socket.id, payload.targetPeerId)) return;
+    if (!limiter.allow('signal', { windowMs: 2000, max: 60 })) return;
+    if (!payload || !payload.sdp || typeof payload.sdp !== 'object') return;
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetPeerId);
+    if (!match) return;
+    if (isPairBlockedByLock(worldState, socket.id, match.target.id)) return;
 
     // Chuyển tiếp trực tiếp tới Socket đích
-    io.to(payload.targetPeerId).emit('SIGNAL_OFFER', {
+    io.to(match.target.id).emit('SIGNAL_OFFER', {
       senderPeerId: socket.id,
       sdp: payload.sdp,
-      roomId: payload.roomId
+      roomId: typeof payload.roomId === 'string' ? payload.roomId.slice(0, 64) : undefined
     });
   });
 
@@ -141,14 +160,17 @@ function registerSignalHandlers(io, socket, worldState) {
    * Payload: { targetPeerId: string, sdp: RTCSessionDescriptionInit, roomId: string }
    */
   socket.on('SIGNAL_ANSWER', (payload) => {
-    if (!payload || !payload.targetPeerId || !payload.sdp) return;
-    if (isPairBlockedByLock(worldState, socket.id, payload.targetPeerId)) return;
+    if (!limiter.allow('signal', { windowMs: 2000, max: 60 })) return;
+    if (!payload || !payload.sdp || typeof payload.sdp !== 'object') return;
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetPeerId);
+    if (!match) return;
+    if (isPairBlockedByLock(worldState, socket.id, match.target.id)) return;
 
     // Chuyển tiếp trực tiếp về Socket người khởi tạo
-    io.to(payload.targetPeerId).emit('SIGNAL_ANSWER', {
+    io.to(match.target.id).emit('SIGNAL_ANSWER', {
       senderPeerId: socket.id,
       sdp: payload.sdp,
-      roomId: payload.roomId
+      roomId: typeof payload.roomId === 'string' ? payload.roomId.slice(0, 64) : undefined
     });
   });
 
@@ -157,13 +179,16 @@ function registerSignalHandlers(io, socket, worldState) {
    * Payload: { targetPeerId: string, candidate: RTCIceCandidateInit, roomId: string }
    */
   socket.on('SIGNAL_ICE', (payload) => {
-    if (!payload || !payload.targetPeerId || !payload.candidate) return;
-    if (isPairBlockedByLock(worldState, socket.id, payload.targetPeerId)) return;
+    if (!limiter.allow('signal', { windowMs: 2000, max: 120 })) return;
+    if (!payload || !payload.candidate || typeof payload.candidate !== 'object') return;
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetPeerId);
+    if (!match) return;
+    if (isPairBlockedByLock(worldState, socket.id, match.target.id)) return;
 
-    io.to(payload.targetPeerId).emit('SIGNAL_ICE', {
+    io.to(match.target.id).emit('SIGNAL_ICE', {
       senderPeerId: socket.id,
       candidate: payload.candidate,
-      roomId: payload.roomId
+      roomId: typeof payload.roomId === 'string' ? payload.roomId.slice(0, 64) : undefined
     });
   });
 
@@ -172,23 +197,24 @@ function registerSignalHandlers(io, socket, worldState) {
    * Đồng bộ cuộc gọi video tới các thành viên (kiểm tra khóa riêng tư ở cả 2 phía)
    */
   socket.on('PROXIMITY_START', (payload) => {
-    if (!payload || !payload.targetPeerId) return;
-    const sender = worldState ? worldState.getPlayer(socket.id) : null;
-    const target = worldState ? worldState.getPlayer(payload.targetPeerId) : null;
+    if (!limiter.allow('signal', { windowMs: 2000, max: 40 })) return;
+    if (!payload) return;
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetPeerId);
+    if (!match) return;
 
-    if (isPairBlockedByLock(worldState, socket.id, payload.targetPeerId)) {
-      if (target && target.isCallLocked && !getLockedPeersSet(target).has(socket.id)) {
+    if (isPairBlockedByLock(worldState, socket.id, match.target.id)) {
+      if (match.target.isCallLocked && !getLockedPeersSet(match.target).has(socket.id)) {
         socket.emit('PROXIMITY_LOCKED_NOTICE', {
-          targetPeerId: payload.targetPeerId,
-          message: `🔒 Cuộc trò chuyện của ${target.name || 'người này'} đang bị khóa riêng tư.`
+          targetPeerId: match.target.id,
+          message: `🔒 Cuộc trò chuyện của ${match.target.name || 'người này'} đang bị khóa riêng tư.`
         });
       }
       return;
     }
 
-    io.to(payload.targetPeerId).emit('PROXIMITY_START', {
+    io.to(match.target.id).emit('PROXIMITY_START', {
       senderPeerId: socket.id,
-      senderPlayer: sender || null
+      senderPlayer: match.sender
     });
   });
 
@@ -196,21 +222,37 @@ function registerSignalHandlers(io, socket, worldState) {
    * CONVERSATION_LOCK_TOGGLE: Khóa hoặc mở khóa cuộc gọi (hỗ trợ cả 2 người lẫn cuộc gọi nhóm)
    */
   socket.on('CONVERSATION_LOCK_TOGGLE', (payload) => {
+    if (!limiter.allow('signal', { windowMs: 3000, max: 15 })) return;
     if (!payload || !worldState) return;
     const isLocked = !!payload.isLocked;
     const sender = worldState.getPlayer(socket.id);
-    const senderName = (sender && sender.name) || 'Đồng nghiệp';
+    if (!sender) return;
+    const senderName = sender.name || 'Đồng nghiệp';
 
     const rawIds = Array.isArray(payload.peerIds)
       ? payload.peerIds
       : (payload.peerId ? [payload.peerId] : []);
-    const groupSet = new Set([socket.id, ...rawIds.filter(Boolean)]);
 
-    if (!isLocked && sender) {
-      getLockedPeersSet(sender).forEach(id => groupSet.add(id));
+    const validPeerIds = [];
+    for (const rawId of rawIds) {
+      const match = resolveSameSpaceTarget(worldState, socket.id, rawId);
+      if (!match) continue;
+      if (isLocked && !isPairInActiveCallRange(sender, match.target)) continue;
+      validPeerIds.push(match.target.id);
     }
 
-    const groupIds = Array.from(groupSet).filter(id => !!worldState.getPlayer(id));
+    const groupSet = new Set([socket.id, ...validPeerIds]);
+    if (!isLocked) {
+      const senderSpace = sender.spaceId || 'default-office';
+      getLockedPeersSet(sender).forEach((id) => {
+        const peer = worldState.getPlayer(id);
+        if (peer && !peer.isNpc && (peer.spaceId || 'default-office') === senderSpace) {
+          groupSet.add(id);
+        }
+      });
+    }
+
+    const groupIds = Array.from(groupSet);
     if (groupIds.length < 2 && isLocked) return;
 
     const lockMap = {};
@@ -244,7 +286,7 @@ function registerSignalHandlers(io, socket, worldState) {
       });
     });
 
-    const lockSpace = (sender && sender.spaceId) || 'default-office';
+    const lockSpace = sender.spaceId || 'default-office';
     io.to(`space_${lockSpace}`).emit('PLAYER_LOCK_STATE_CHANGED', {
       memberIds: groupIds,
       userId1: socket.id,
@@ -258,9 +300,13 @@ function registerSignalHandlers(io, socket, worldState) {
    * PROXIMITY_END: Khi một thành viên rời khỏi cuộc gọi thoại
    */
   socket.on('PROXIMITY_END', (payload) => {
-    if (!payload || !payload.targetPeerId) return;
-    releasePeerFromLockedGroup(io, worldState, socket.id, payload.targetPeerId);
-    io.to(payload.targetPeerId).emit('PROXIMITY_END', {
+    if (!limiter.allow('signal', { windowMs: 2000, max: 40 })) return;
+    if (!payload) return;
+    const match = resolveSameSpaceTarget(worldState, socket.id, payload.targetPeerId);
+    if (!match) return;
+
+    releasePeerFromLockedGroup(io, worldState, socket.id, match.target.id);
+    io.to(match.target.id).emit('PROXIMITY_END', {
       senderPeerId: socket.id,
       manualLeave: !!payload.manualLeave
     });
@@ -270,16 +316,19 @@ function registerSignalHandlers(io, socket, worldState) {
    * SCREEN_SHARE_STATE: Thông báo trạng thái chia sẻ màn hình tới các peer trong cuộc gọi
    */
   socket.on('SCREEN_SHARE_STATE', (payload) => {
+    if (!limiter.allow('signal', { windowMs: 2000, max: 20 })) return;
     if (!payload) return;
     const targets = Array.isArray(payload.targetPeerIds) && payload.targetPeerIds.length > 0
       ? payload.targetPeerIds
       : (payload.targetPeerId ? [payload.targetPeerId] : []);
     targets.forEach((tid) => {
-      if (!tid || tid === socket.id) return;
-      io.to(tid).emit('SCREEN_SHARE_STATE', {
+      const match = resolveSameSpaceTarget(worldState, socket.id, tid);
+      if (!match) return;
+      if (isPairBlockedByLock(worldState, socket.id, match.target.id)) return;
+      io.to(match.target.id).emit('SCREEN_SHARE_STATE', {
         senderPeerId: socket.id,
         isSharing: !!payload.isSharing,
-        sourceLabel: payload.sourceLabel || 'Toàn màn hình',
+        sourceLabel: typeof payload.sourceLabel === 'string' ? payload.sourceLabel.slice(0, 64) : 'Toàn màn hình',
         optimizeVideo: !!payload.optimizeVideo,
         shareAudio: !!payload.shareAudio
       });
@@ -290,15 +339,36 @@ function registerSignalHandlers(io, socket, worldState) {
    * CAMERA_STATE: Đồng bộ trạng thái bật/tắt camera để các peer cập nhật khung video và bubble trên đầu nhân vật
    */
   socket.on('CAMERA_STATE', (payload) => {
-    const isCameraOn = !!(payload && payload.isCameraOn);
+    if (!limiter.allow('signal', { windowMs: 2000, max: 20 })) return;
     const user = worldState ? worldState.getPlayer(socket.id) : null;
-    const spaceId = (user && user.spaceId) || 'default-office';
-    if (user) {
-      user.isCameraOn = isCameraOn;
-    }
+    if (!user) return;
+    const isCameraOn = !!(payload && payload.isCameraOn);
+    const spaceId = user.spaceId || 'default-office';
+    user.isCameraOn = isCameraOn;
     socket.to(`space_${spaceId}`).emit('CAMERA_STATE', {
       senderPeerId: socket.id,
       isCameraOn
+    });
+  });
+
+  /**
+   * CALL_BOARD_SYNC: Đồng bộ boardId ổn định cho cuộc gọi ngoài hành lang giữa các thành viên
+   */
+  socket.on('CALL_BOARD_SYNC', (payload) => {
+    if (!limiter.allow('signal', { windowMs: 2000, max: 20 })) return;
+    if (!payload || typeof payload.boardId !== 'string') return;
+    const boardId = payload.boardId.trim().slice(0, 128);
+    if (!/^[a-zA-Z0-9_:-]+$/.test(boardId)) return;
+    const targets = Array.isArray(payload.targetPeerIds)
+      ? payload.targetPeerIds
+      : (payload.targetPeerId ? [payload.targetPeerId] : []);
+    targets.forEach((tid) => {
+      const match = resolveSameSpaceTarget(worldState, socket.id, tid);
+      if (!match) return;
+      io.to(match.target.id).emit('CALL_BOARD_SYNC', {
+        senderPeerId: socket.id,
+        boardId
+      });
     });
   });
 }

@@ -27,6 +27,7 @@ class WorldState {
     const spawnPos = this.findAvailableSpawnPosition();
     const player = {
       id: socketId,
+      clientUid: typeof data.clientUid === 'string' ? data.clientUid.trim().slice(0, 48) : '',
       spaceId,
       roomPreset,
       name: data.name || 'Lữ Quốc Vinh',

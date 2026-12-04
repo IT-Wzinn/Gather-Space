@@ -120,6 +120,12 @@ class NpcManager {
   }
 
   init(io, worldState) {
+    if (!io || !worldState) return;
+    if (this.npcs && this.npcs.length > 0) {
+      this.npcs.forEach((npc) => worldState.removePlayer(npc.id));
+    }
+    this.npcs = [];
+    this.walkers = [];
     const names = shuffleArray(NPC_VIETNAMESE_NAMES);
     let idx = 0;
 
@@ -476,7 +482,15 @@ class NpcManager {
     }
 
     if (updates.length > 0) {
-      io.emit('NPC_TICK', updates);
+      const activeSpaces = new Set();
+      for (const p of worldState.getAllPlayers()) {
+        if (p && !p.isNpc) {
+          activeSpaces.add(p.spaceId || 'default-office');
+        }
+      }
+      activeSpaces.forEach((spaceId) => {
+        io.to(`space_${spaceId}`).emit('NPC_TICK', updates);
+      });
     }
   }
 }
