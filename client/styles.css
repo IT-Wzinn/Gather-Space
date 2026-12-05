@@ -7289,9 +7289,9 @@ html[data-boot-view]:not([data-boot-view="landing"]) #landingView {
    ============================================================================ */
 .network-hud-pill {
   position: absolute;
-  bottom: 20px;
-  right: 20px;
-  height: 36px;
+  top: 12px;
+  right: 16px;
+  height: 34px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.28);
@@ -7305,8 +7305,12 @@ html[data-boot-view]:not([data-boot-view="landing"]) #landingView {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  z-index: 64;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  z-index: 72;
+  transition: right 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.network-hud-pill.in-call {
+  right: 138px;
 }
 
 .network-hud-pill:hover,
@@ -7350,21 +7354,21 @@ html[data-boot-view]:not([data-boot-view="landing"]) #landingView {
 
 .network-monitor-hud {
   position: absolute;
-  left: 20px;
-  bottom: 112px;
+  top: 54px;
+  right: 16px;
   width: 304px;
   max-width: calc(100vw - 40px);
-  padding: 12px 13px;
+  padding: 10px 12px;
   border-radius: 14px;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid rgba(148, 163, 184, 0.25);
   box-shadow: 0 18px 40px rgba(2, 6, 23, 0.56);
   backdrop-filter: blur(14px);
   color: #f8fafc;
-  z-index: 78;
+  z-index: 90;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .network-monitor-hud.hidden {
@@ -7510,4 +7514,85 @@ html[data-boot-view]:not([data-boot-view="landing"]) #landingView {
   background: rgba(245, 158, 11, 0.2);
   border-color: rgba(251, 191, 36, 0.65);
   color: #fde68a;
+}
+
+/* ============================================================================
+   Proximity Video Connection Spin Effect (850ms tactile handshake burst)
+   ============================================================================ */
+.call-connect-spin-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.46);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.call-video-card.just-connected .call-connect-spin-overlay {
+  animation: callConnectOverlayFade 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.call-connect-spinner-ring {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.22);
+  border-top-color: #38bdf8;
+  border-right-color: #22c55e;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+}
+
+.call-video-card.just-connected .call-connect-spinner-ring {
+  animation: callConnectSpinnerRotate 0.65s linear infinite;
+}
+
+.call-connect-spinner-label {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e0f2fe;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.call-convo-pill.just-connected {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.7), 0 8px 20px rgba(34, 197, 94, 0.28);
+}
+
+.call-convo-pill.just-connected .call-convo-avatars {
+  animation: callConnectSpinnerRotate 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes callConnectSpinnerRotate {
+  0% {
+    transform: rotate(0deg) scale(0.92);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes callConnectOverlayFade {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }

@@ -812,6 +812,10 @@ function renderGroupCallVideoCards() {
         <div class="call-avatar-placeholder">
           <div class="call-avatar-circle">${escapeHtml(initial)}</div>
         </div>
+        <div class="call-connect-spin-overlay" aria-hidden="true">
+          <div class="call-connect-spinner-ring"></div>
+          <span class="call-connect-spinner-label">Đang kết nối P2P...</span>
+        </div>
         <button class="call-card-unpin-btn" type="button" title="Thu về nhiều khung" aria-label="Thu về nhiều khung">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
         </button>
@@ -926,6 +930,10 @@ function showProximityVideoBar(peer, notifyPeer = true) {
   }
 
   renderGroupCallVideoCards();
+
+  if (wasNewPeer && peer.id) {
+    triggerCallConnectSpinEffect(peer.id);
+  }
 
   bar.classList.remove('hidden');
   updateCallDockActions(true);
@@ -1461,10 +1469,46 @@ document.addEventListener('DOMContentLoaded', () => {
  * Show or hide in-call bottom dock actions (Whiteboard and Screen Share).
  * @param {boolean} inCall Whether a proximity/video call is currently active.
  */
+function triggerCallConnectSpinEffect(peerId) {
+  const bar = document.getElementById('proximityVideoBar');
+  const convoPill = document.getElementById('callConvoPill');
+  const card = (bar && peerId)
+    ? bar.querySelector(`.call-video-card[data-peer-id="${String(peerId).replace(/"/g, '\\"')}"]`)
+    : document.getElementById('remoteCallCard');
+
+  if (card) {
+    card.classList.remove('just-connected');
+    void card.offsetWidth;
+    card.classList.add('just-connected');
+    if (card.__spinTimer) clearTimeout(card.__spinTimer);
+    card.__spinTimer = setTimeout(() => {
+      card.classList.remove('just-connected');
+    }, 900);
+  }
+
+  if (convoPill) {
+    convoPill.classList.remove('just-connected');
+    void convoPill.offsetWidth;
+    convoPill.classList.add('just-connected');
+    if (convoPill.__spinTimer) clearTimeout(convoPill.__spinTimer);
+    convoPill.__spinTimer = setTimeout(() => {
+      convoPill.classList.remove('just-connected');
+    }, 900);
+  }
+
+  if (window.mapEngineInstance && typeof window.mapEngineInstance.triggerConnectionSpin === 'function') {
+    window.mapEngineInstance.triggerConnectionSpin(peerId);
+  }
+}
+
 function updateCallDockActions(inCall) {
   const bottomDock = document.querySelector('.widget-bottom-dock');
   if (bottomDock) {
     bottomDock.classList.toggle('in-call', !!inCall);
+  }
+  const netHudPill = document.getElementById('networkHudToggleBtn');
+  if (netHudPill) {
+    netHudPill.classList.toggle('in-call', !!inCall);
   }
   const wbBtn = document.getElementById('dockWhiteboardBtn');
   const ssBtn = document.getElementById('dockScreenShareBtn');

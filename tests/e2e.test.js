@@ -311,6 +311,19 @@ async function main() {
       const topo = document.getElementById('netHudTopology')?.textContent || '';
       return hud && !hud.classList.contains('hidden') && /^\d+\s+ms$/.test(rtt.trim()) && peers.includes('1 peer') && topo.includes('P2P Mesh');
     }, { timeout: 6000 });
+    const hudPos = await page1.evaluate(() => {
+      const pill = document.getElementById('networkHudToggleBtn').getBoundingClientRect();
+      const hud = document.getElementById('networkMonitorHud').getBoundingClientRect();
+      return {
+        pillTop: pill.top,
+        pillRight: pill.right,
+        hudTop: hud.top,
+        hudRight: hud.right,
+        vw: window.innerWidth
+      };
+    });
+    assert.ok(hudPos.pillTop < 80 && hudPos.pillRight > hudPos.vw - 220, 'Net HUD pill should be in top-right');
+    assert.ok(hudPos.hudTop < 100 && hudPos.hudRight > hudPos.vw - 100, 'Net HUD panel should be in top-right');
     await page1.click('#netHudForceTurnBtn');
     const relayText = await page1.$eval('#netHudForceTurnBtn', (el) => el.textContent.trim());
     assert.equal(relayText, 'Force TURN Relay: ON');

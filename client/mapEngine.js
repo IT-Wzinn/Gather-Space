@@ -205,6 +205,7 @@ class MapEngine {
 
     // Magical Summoning Spawn Effects & Web Audio Synthesis
     this.spawnEffects = [];
+    this.connectionSpinEffects = [];
 
     // Movement Footstep Dust Particles
     this.dustParticles = [];
@@ -2817,6 +2818,30 @@ class MapEngine {
     }
   }
 
+  triggerConnectionSpin(peerId) {
+    const remote = peerId && this.remotePlayers ? this.remotePlayers.get(peerId) : null;
+    const now = performance.now();
+    this.connectionSpinEffects = (this.connectionSpinEffects || []).filter(e => e.peerId !== peerId);
+    if (this.player) {
+      this.connectionSpinEffects.push({
+        id: `spin_local_${now}`,
+        peerId,
+        target: this.player,
+        startTime: now,
+        duration: 850
+      });
+    }
+    if (remote) {
+      this.connectionSpinEffects.push({
+        id: `spin_peer_${peerId}`,
+        peerId,
+        target: remote,
+        startTime: now,
+        duration: 850
+      });
+    }
+  }
+
   // Movement Footstep Dust Particles
   emitMovementDust(x, y, direction, isFast = false) {
     // 3-4 soft billowing dust cloudlets per footstep
@@ -3331,6 +3356,44 @@ class MapEngine {
     ctx.restore();
   }
 
+  renderConnectionSpinEffects(ctx) {
+    if (!this.connectionSpinEffects || this.connectionSpinEffects.length === 0) return;
+    const now = performance.now();
+    for (let i = this.connectionSpinEffects.length - 1; i >= 0; i--) {
+      const eff = this.connectionSpinEffects[i];
+      const elapsed = now - eff.startTime;
+      const progress = elapsed / eff.duration;
+      if (progress >= 1 || !eff.target) {
+        this.connectionSpinEffects.splice(i, 1);
+        continue;
+      }
+
+      const cx = eff.target.x;
+      const cy = eff.target.y + 4;
+      const radius = 24 + Math.sin(progress * Math.PI) * 5;
+      const alpha = progress < 0.2 ? progress / 0.2 : (progress > 0.72 ? (1 - progress) / 0.28 : 1);
+      const angle = progress * Math.PI * 4.5;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.lineCap = 'round';
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle, angle + Math.PI * 0.85);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, angle + Math.PI, angle + Math.PI * 1.85);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   renderSpawnEffectsGround(ctx) {
     if (!this.spawnEffects || this.spawnEffects.length === 0) return;
     const now = performance.now();
@@ -3816,8 +3879,9 @@ class MapEngine {
       this.seatingSystem.renderFurniture(ctx, this.camera, this.canvas, this.player, this.remotePlayers);
     }
 
-    // 2. Draw Spawn Effects (Ground Layer - Magic Summoning Circles, Runes, Floor Glow, Light Pillar)
+    // 2. Draw Spawn Effects & Proximity Connection Spin Rings (Ground Layer)
     this.renderSpawnEffectsGround(ctx);
+    this.renderConnectionSpinEffects(ctx);
 
     // 2.5 Draw Movement Footstep Dust Particles (Ground Floor Layer)
     this.renderDustParticles(ctx);
