@@ -333,7 +333,38 @@ async function main() {
     assert.equal(hudClosed, true);
     console.log('E2E PASS: Network Monitor HUD live RTT, topology & TURN toggle verified');
 
-    // 8. Leave room cleanly on page1
+    // 8. Wave shows waving hand badge on caller's video card + Direct DM auto-expands tall chat card on receiver
+    await page1.evaluate(() => {
+      const peer = window.activeCallPeers && window.activeCallPeers.values().next().value;
+      if (peer && typeof window.openUserProfileCard === 'function') {
+        window.openUserProfileCard(peer);
+      }
+    });
+    await page1.click('#profileCardWaveBtn');
+    await page1.waitForFunction(() => {
+      const b = document.querySelector('#localCallCard .call-wave-badge');
+      return b && !b.classList.contains('hidden');
+    }, { timeout: 4000 });
+    await page2.waitForFunction(() => {
+      const b = document.querySelector('#remoteCallCard .call-wave-badge');
+      return b && !b.classList.contains('hidden');
+    }, { timeout: 4000 });
+
+    await page1.evaluate(() => {
+      const input = document.getElementById('profileCardMsgInput');
+      const form = document.getElementById('profileCardMsgForm');
+      input.value = 'Hello auto-expand DM!';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await page2.waitForFunction(() => {
+      const card = document.getElementById('userProfileCard');
+      const msgs = document.getElementById('profileChatMessages');
+      return card && !card.classList.contains('hidden') && card.classList.contains('chat-expanded') && msgs && msgs.textContent.includes('Hello auto-expand DM!');
+    }, { timeout: 5000 });
+    console.log('E2E PASS: Wave hand badge on caller video card & auto-expanded DM card on receiver verified');
+
+    // 9. Leave room cleanly on page1
     await page1.evaluate(() => window.leaveWorkspaceToRoomSelector());
     await page1.waitForFunction(() => {
       const cv = document.getElementById('createRoomView');

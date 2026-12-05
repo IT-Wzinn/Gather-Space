@@ -176,6 +176,9 @@ if (typeof io !== 'undefined') {
   socket.on('USER_WAVED', (data) => {
     const senderName = data.senderName || 'Đồng nghiệp';
     showRoomBannerToast(`👋 ${senderName} vừa vẫy tay chào bạn!`);
+    if (typeof window.triggerVideoCardWaveForPeer === 'function' && data.senderId) {
+      window.triggerVideoCardWaveForPeer(data.senderId);
+    }
     if (typeof window.recordDirectActivity === 'function') {
       window.recordDirectActivity({ id: data.senderId, name: senderName }, {
         senderId: data.senderId,
@@ -187,11 +190,32 @@ if (typeof io !== 'undefined') {
     }
   });
 
-  // Receive 1-on-1 Direct Message in profile chat card
+  // Receive 1-on-1 Direct Message in profile chat card -> auto-expand tall DM card + play sound
   socket.on('DIRECT_DM_RECEIVE', (dm) => {
     if (!dm) return;
+    const isFromOther = Boolean(dm.senderId && (!socket || dm.senderId !== socket.id));
+    let senderPeer = { id: dm.senderId, name: dm.senderName || 'Đồng nghiệp' };
+    if (dm.senderId && window.mapEngineInstance && window.mapEngineInstance.remotePlayers) {
+      const rp = window.mapEngineInstance.remotePlayers.get(dm.senderId);
+      if (rp) senderPeer = rp;
+    } else if (dm.senderId && Array.isArray(onlineRemotePlayers)) {
+      const found = onlineRemotePlayers.find((p) => p && p.id === dm.senderId);
+      if (found) senderPeer = found;
+    }
+
     if (typeof window.recordDirectActivity === 'function') {
-      window.recordDirectActivity({ id: dm.senderId, name: dm.senderName }, dm);
+      window.recordDirectActivity(senderPeer, dm);
+    }
+    if (isFromOther) {
+      if (typeof window.playDmNotificationSound === 'function') {
+        window.playDmNotificationSound();
+      }
+      if (typeof window.openUserProfileCard === 'function') {
+        window.openUserProfileCard(senderPeer);
+        if (typeof window.setProfileChatExpanded === 'function') {
+          window.setProfileChatExpanded(true);
+        }
+      }
     }
     showRoomBannerToast(`💬 ${dm.senderName || 'Đồng nghiệp'}: ${dm.text}`);
   });
@@ -815,6 +839,10 @@ function renderGroupCallVideoCards() {
         <div class="call-connect-spin-overlay" aria-hidden="true">
           <div class="call-connect-spinner-ring"></div>
           <span class="call-connect-spinner-label">Đang kết nối P2P...</span>
+        </div>
+        <div class="call-wave-badge hidden" aria-hidden="true">
+          <span class="call-wave-hand">👋</span>
+          <span class="call-wave-text">Vẫy chào!</span>
         </div>
         <button class="call-card-unpin-btn" type="button" title="Thu về nhiều khung" aria-label="Thu về nhiều khung">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
@@ -1469,6 +1497,56 @@ document.addEventListener('DOMContentLoaded', () => {
  * Show or hide in-call bottom dock actions (Whiteboard and Screen Share).
  * @param {boolean} inCall Whether a proximity/video call is currently active.
  */
+function triggerVideoCardWaveForPeer(peerId) {
+  const bar = document.getElementById('proximityVideoBar');
+  if (!bar) return;
+  let card = null;
+  if (peerId === '__LOCAL__') {
+    card = document.getElementById('localCallCard');
+  } else if (peerId) {
+    card = bar.querySelector(`.call-video-card[data-peer-id="${String(peerId).replace(/"/g, '\\"')}"]`);
+  }
+  if (!card) return;
+  const badge = card.querySelector('.call-wave-badge');
+  if (!badge) return;
+  badge.classList.remove('hidden');
+  if (badge.__waveTimer) clearTimeout(badge.__waveTimer);
+  badge.__waveTimer = setTimeout(() => {
+    badge.classList.add('hidden');
+  }, 2800);
+}
+window.triggerVideoCardWaveForPeer = triggerVideoCardWaveForPeer;
+
+let _dmNotifyAudioCtx = null;
+function playDmNotificationSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_dmNotifyAudioCtx) {
+      _dmNotifyAudioCtx = new AudioCtx();
+    }
+    if (_dmNotifyAudioCtx.state === 'suspended') {
+      _dmNotifyAudioCtx.resume().catch(() => {});
+    }
+    const now = _dmNotifyAudioCtx.currentTime;
+    const notes = [587.33, 880]; // D5 -> A5 chime
+    notes.forEach((freq, idx) => {
+      const osc = _dmNotifyAudioCtx.createOscillator();
+      const gain = _dmNotifyAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.09 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.18);
+      osc.connect(gain);
+      gain.connect(_dmNotifyAudioCtx.destination);
+      osc.start(now + idx * 0.09);
+      osc.stop(now + idx * 0.09 + 0.2);
+    });
+  } catch (_) {}
+}
+window.playDmNotificationSound = playDmNotificationSound;
+
 function triggerCallConnectSpinEffect(peerId) {
   const bar = document.getElementById('proximityVideoBar');
   const convoPill = document.getElementById('callConvoPill');
@@ -3471,6 +3549,7 @@ function updateOnlineRoster() {
         e.stopPropagation();
         btnWave.classList.add('waving-anim');
         setTimeout(() => btnWave.classList.remove('waving-anim'), 1000);
+        triggerVideoCardWaveForPeer('__LOCAL__');
         showRoomBannerToast(`👋 Bạn đã vẫy tay chào ${pName}!`);
         if (socket && socket.connected) {
           socket.emit('USER_WAVE', {
@@ -3806,6 +3885,7 @@ function setupUserProfileCard() {
       if (!currentProfileTarget) return;
       waveBtn.classList.add('waving-anim');
       setTimeout(() => waveBtn.classList.remove('waving-anim'), 1000);
+      triggerVideoCardWaveForPeer('__LOCAL__');
       const targetName = currentProfileTarget.name || 'Đồng nghiệp';
       const localName = (userNameInput && userNameInput.value.trim()) || 'Bạn';
       showRoomBannerToast(`👋 Bạn đã vẫy tay chào ${targetName}!`);
@@ -5601,6 +5681,7 @@ function setupChatMessaging() {
       const localName = (userNameInput && userNameInput.value.trim()) || 'Bạn';
       hdWave.classList.add('waving-anim');
       setTimeout(() => hdWave.classList.remove('waving-anim'), 900);
+      triggerVideoCardWaveForPeer('__LOCAL__');
       recordDirectActivity(target, {
         senderId: (socket && socket.id) || 'local',
         senderName: localName,
