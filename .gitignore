@@ -19,3 +19,6 @@ desktop.ini
 test_*.png
 *.backup.*
 scratch/
+server/database/*.db
+server/database/*.db-shm
+server/database/*.db-wal

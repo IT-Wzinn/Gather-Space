@@ -19,6 +19,11 @@ class WebRTCManager {
     this.pendingIceCandidates = new Map();
     // Bộ đếm grace period khi kết nối tạm gián đoạn ('disconnected')
     this.disconnectTimers = new Map();
+    // WebRTC DataChannel truyền file trực tiếp P2P: Map<peerSocketId, RTCDataChannel>
+    this.dataChannels = new Map();
+    // Trạng thái truyền/nhận file đang chạy: Map<transferId, object>
+    this.activeOutgoingTransfers = new Map();
+    this.incomingReassemblers = new Map();
     this._signalingSocket = null;
     this._boundSignalHandlers = null;
     this._rtcConfigLoaded = false;
@@ -26,6 +31,16 @@ class WebRTCManager {
     // Callbacks giao diện
     this.onStreamAdded = null;
     this.onStreamRemoved = null;
+    this.onFileTransferUpdate = null;
+    this.onDataChannelStateChange = null;
+    this.onTopologyChange = null;
+
+    // Trạng thái TURN & Adaptive Topology (Mesh <-> SFU)
+    this.turnConfigured = false;
+    this.topologyMode = 'mesh';
+    this.sfuManager = (typeof window !== 'undefined' && window.SFUManagerModule)
+      ? new window.SFUManagerModule.SFUManager()
+      : null;
 
     // Cấu hình STUN mặc định (được bổ sung TURN từ /api/rtc-config nếu server có cấu hình)
     this.rtcConfig = {
@@ -33,8 +48,97 @@ class WebRTCManager {
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' },
         { urls: 'stun:stun2.l.google.com:19302' }
-      ]
+      ],
+      iceTransportPolicy: 'all'
     };
+  }
+
+  _emitTopologyChange() {
+    if (typeof this.onTopologyChange === 'function') {
+      try {
+        this.onTopologyChange(this.getTopologyStatus());
+      } catch (_) {}
+    }
+  }
+
+  getTopologyStatus() {
+    const sfuStatus = this.sfuManager ? this.sfuManager.getStatus() : {
+      mode: 'mesh',
+      connected: false,
+      sfuEnabled: false,
+      sfuUrl: '',
+      threshold: 4,
+      forceSfu: false,
+      fallbackReason: ''
+    };
+    return {
+      mode: this.topologyMode || sfuStatus.mode || 'mesh',
+      peerCount: this.peers.size,
+      threshold: sfuStatus.threshold,
+      sfuEnabled: sfuStatus.sfuEnabled,
+      sfuUrl: sfuStatus.sfuUrl,
+      forceSfu: sfuStatus.forceSfu,
+      fallbackReason: sfuStatus.fallbackReason,
+      iceTransportPolicy: (this.rtcConfig && this.rtcConfig.iceTransportPolicy) || 'all',
+      turnConfigured: !!this.turnConfigured
+    };
+  }
+
+  async setIceTransportPolicy(policy = 'all') {
+    const nextPolicy = policy === 'relay' ? 'relay' : 'all';
+    this.rtcConfig = {
+      ...(this.rtcConfig || {}),
+      iceTransportPolicy: nextPolicy
+    };
+    this.peers.forEach((pc) => {
+      if (!pc) return;
+      try {
+        if (typeof pc.setConfiguration === 'function') {
+          pc.setConfiguration(this.rtcConfig);
+        }
+        if (typeof pc.restartIce === 'function') {
+          pc.restartIce();
+        }
+      } catch (err) {
+        console.warn('[WebRTC] Could not apply ICE policy on active peer:', err);
+      }
+    });
+    this._emitTopologyChange();
+    return this.getTopologyStatus();
+  }
+
+  async evaluateTopology(peerCountOverride = null) {
+    const activePeers = Number.isFinite(peerCountOverride)
+      ? Number(peerCountOverride)
+      : (this.peers.size > 0 ? this.peers.size + 1 : 0);
+
+    if (!this.sfuManager) {
+      this.topologyMode = 'mesh';
+      this._emitTopologyChange();
+      return this.getTopologyStatus();
+    }
+
+    const desired = this.sfuManager.evaluateMode(activePeers);
+    if (desired === 'sfu' && this.currentRoomId) {
+      if (!this.sfuManager.connected) {
+        const res = await this.sfuManager.connect({
+          roomId: this.currentRoomId,
+          identity: (this.socket && this.socket.id) || '',
+          localStream: this.localStream || this.getOrCreatePlaceholderStream()
+        });
+        this.topologyMode = res && res.connected ? 'sfu' : 'mesh';
+      } else {
+        this.topologyMode = 'sfu';
+      }
+    } else {
+      if (this.sfuManager.connected) {
+        await this.sfuManager.disconnect();
+      }
+      this.topologyMode = 'mesh';
+    }
+
+    this._emitTopologyChange();
+    return this.getTopologyStatus();
   }
 
   async loadRtcConfig() {
@@ -45,8 +149,16 @@ class WebRTCManager {
       if (!res.ok) return;
       const data = await res.json();
       if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-        this.rtcConfig = { iceServers: data.iceServers };
+        this.rtcConfig = {
+          iceServers: data.iceServers,
+          iceTransportPolicy: data.iceTransportPolicy === 'relay' ? 'relay' : 'all'
+        };
       }
+      this.turnConfigured = Boolean(data && data.turnConfigured);
+      if (this.sfuManager && data && data.sfu) {
+        this.sfuManager.configure(data.sfu);
+      }
+      this._emitTopologyChange();
     } catch (_) {}
   }
 
@@ -198,13 +310,18 @@ class WebRTCManager {
   }
 
   /**
-   * Khi bước vào phòng họp: Bắt đầu thiết lập P2P Mesh tới các thành viên có sẵn
+   * Khi bước vào phòng họp: Đánh giá Mesh <-> SFU và thiết lập kết nối
    */
-  joinMeetingRoom(roomId, existingPeers = []) {
+  async joinMeetingRoom(roomId, existingPeers = []) {
     this.currentRoomId = roomId;
     console.log(`[WebRTC] Entering meeting room "${roomId}" with ${existingPeers.length} peer(s)`);
 
-    // Đối với người mới vào: Chủ động khởi tạo Offer (isInitiator = true) tới từng peer có sẵn
+    const status = await this.evaluateTopology(existingPeers.length + 1);
+    if (status.mode === 'sfu') {
+      return;
+    }
+
+    // Đối với nhóm nhỏ (<= threshold) hoặc fallback: Thiết lập P2P Mesh trực tiếp
     existingPeers.forEach(peer => {
       this.createPeerConnection(peer.id, true);
     });
@@ -242,6 +359,23 @@ class WebRTCManager {
     console.log(`[WebRTC] Creating RTCPeerConnection for Peer: ${peerId} (Initiator: ${isInitiator})`);
     const pc = new RTCPeerConnection(this.rtcConfig);
     this.peers.set(peerId, pc);
+
+    // 0. Thiết lập WebRTC DataChannel cho truyền file P2P trực tiếp (SCTP/UDP)
+    const fileChannelLabel = (window.P2PFileTransfer && window.P2PFileTransfer.FILE_CHANNEL_LABEL) || 'file-transfer';
+    pc.ondatachannel = (event) => {
+      const ch = event && event.channel;
+      if (ch && ch.label === fileChannelLabel) {
+        this._setupFileDataChannel(peerId, ch);
+      }
+    };
+    if (isInitiator) {
+      try {
+        const dc = pc.createDataChannel(fileChannelLabel, { ordered: true });
+        this._setupFileDataChannel(peerId, dc);
+      } catch (err) {
+        console.warn('[WebRTC] Could not create initial file DataChannel:', err);
+      }
+    }
 
     // 1. Thêm các media track vào kết nối
     const streamToSend = this.localStream || this.getOrCreatePlaceholderStream();
@@ -438,17 +572,413 @@ class WebRTCManager {
     this.socket.on('SIGNAL_ICE', onIce);
   }
 
+  _emitFileTransferUpdate(payload) {
+    if (typeof this.onFileTransferUpdate === 'function') {
+      try {
+        this.onFileTransferUpdate(payload);
+      } catch (err) {
+        console.warn('[WebRTC] onFileTransferUpdate callback error:', err);
+      }
+    }
+  }
+
+  _setupFileDataChannel(peerId, dc) {
+    if (!dc) return;
+    try {
+      dc.binaryType = 'arraybuffer';
+    } catch (_) {}
+
+    const existing = this.dataChannels.get(peerId);
+    if (!existing || existing.readyState === 'closed' || existing.readyState === 'closing') {
+      this.dataChannels.set(peerId, dc);
+    }
+
+    dc.onopen = () => {
+      this.dataChannels.set(peerId, dc);
+      if (typeof this.onDataChannelStateChange === 'function') {
+        this.onDataChannelStateChange(peerId, 'open');
+      }
+    };
+
+    dc.onclose = () => {
+      if (this.dataChannels.get(peerId) === dc) {
+        this.dataChannels.delete(peerId);
+      }
+      this._abortTransfersForPeer(peerId, 'Kênh P2P đã đóng');
+      if (typeof this.onDataChannelStateChange === 'function') {
+        this.onDataChannelStateChange(peerId, 'closed');
+      }
+    };
+
+    dc.onerror = (err) => {
+      console.warn(`[WebRTC] File DataChannel error for ${peerId}:`, err);
+    };
+
+    dc.onmessage = (event) => {
+      this._handleFileDataChannelMessage(peerId, event.data);
+    };
+  }
+
+  _handleFileDataChannelMessage(peerId, data) {
+    const ft = window.P2PFileTransfer;
+    if (!ft) return;
+
+    if (typeof data === 'string') {
+      let msg = null;
+      try {
+        msg = JSON.parse(data);
+      } catch (_) {
+        return;
+      }
+      if (!msg || !msg.type) return;
+
+      if (msg.type === 'file-meta') {
+        try {
+          const reassembler = new ft.P2PFileReassembler(msg);
+          this.incomingReassemblers.set(msg.transferId, { peerId, reassembler });
+          this._emitFileTransferUpdate({
+            transferId: msg.transferId,
+            direction: 'receive',
+            peerId,
+            fileName: reassembler.name,
+            fileSize: reassembler.size,
+            mimeType: reassembler.mimeType,
+            transferredBytes: 0,
+            totalBytes: reassembler.size,
+            percent: reassembler.size === 0 ? 100 : 0,
+            speedBps: 0,
+            status: 'receiving'
+          });
+        } catch (err) {
+          console.warn('[WebRTC] Rejected invalid incoming file-meta:', err);
+        }
+        return;
+      }
+
+      if (msg.type === 'file-complete' && msg.transferId) {
+        const entry = this.incomingReassemblers.get(msg.transferId);
+        if (!entry) return;
+        this.incomingReassemblers.delete(msg.transferId);
+        try {
+          const result = entry.reassembler.complete();
+          const blobUrl = (result.blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function')
+            ? URL.createObjectURL(result.blob)
+            : null;
+          this._emitFileTransferUpdate({
+            transferId: result.transferId,
+            direction: 'receive',
+            peerId: entry.peerId,
+            fileName: result.name,
+            fileSize: result.size,
+            mimeType: result.mimeType,
+            transferredBytes: result.size,
+            totalBytes: result.size,
+            percent: 100,
+            speedBps: 0,
+            status: 'completed',
+            blobUrl,
+            blob: result.blob
+          });
+        } catch (err) {
+          this._emitFileTransferUpdate({
+            transferId: msg.transferId,
+            direction: 'receive',
+            peerId: entry.peerId,
+            fileName: entry.reassembler.name,
+            fileSize: entry.reassembler.size,
+            status: 'error',
+            error: err && err.message ? err.message : 'Ghép file thất bại'
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'file-cancel' && msg.transferId) {
+        const entry = this.incomingReassemblers.get(msg.transferId);
+        if (!entry) return;
+        this.incomingReassemblers.delete(msg.transferId);
+        this._emitFileTransferUpdate({
+          transferId: msg.transferId,
+          direction: 'receive',
+          peerId: entry.peerId,
+          fileName: entry.reassembler.name,
+          fileSize: entry.reassembler.size,
+          status: 'cancelled',
+          error: msg.reason || 'Người gửi đã hủy'
+        });
+      }
+      return;
+    }
+
+    // Binary chunk frame (ArrayBuffer / Uint8Array)
+    try {
+      const decoded = ft.decodeChunkFrame(data);
+      const entry = this.incomingReassemblers.get(decoded.transferId);
+      if (!entry) return;
+      const progress = entry.reassembler.pushChunk(decoded.chunkIndex, decoded.payload);
+      this._emitFileTransferUpdate({
+        transferId: decoded.transferId,
+        direction: 'receive',
+        peerId: entry.peerId,
+        fileName: entry.reassembler.name,
+        fileSize: entry.reassembler.size,
+        mimeType: entry.reassembler.mimeType,
+        transferredBytes: progress.receivedBytes,
+        totalBytes: progress.totalBytes,
+        percent: progress.percent,
+        speedBps: progress.speedBps,
+        status: 'receiving'
+      });
+    } catch (err) {
+      console.warn('[WebRTC] Error processing file chunk:', err);
+    }
+  }
+
+  _abortTransfersForPeer(peerId, reason = 'Peer đã ngắt kết nối') {
+    this.activeOutgoingTransfers.forEach((tx, transferId) => {
+      if (tx.peerId === peerId) {
+        tx.controller.abort();
+        this.activeOutgoingTransfers.delete(transferId);
+        this._emitFileTransferUpdate({
+          transferId,
+          direction: 'send',
+          peerId,
+          fileName: tx.fileName,
+          fileSize: tx.fileSize,
+          status: 'cancelled',
+          error: reason
+        });
+      }
+    });
+    this.incomingReassemblers.forEach((entry, transferId) => {
+      if (entry.peerId === peerId) {
+        this.incomingReassemblers.delete(transferId);
+        this._emitFileTransferUpdate({
+          transferId,
+          direction: 'receive',
+          peerId,
+          fileName: entry.reassembler.name,
+          fileSize: entry.reassembler.size,
+          status: 'cancelled',
+          error: reason
+        });
+      }
+    });
+  }
+
+  async ensureFileDataChannel(peerId, timeoutMs = 8000) {
+    const pc = this.peers.get(peerId);
+    if (!pc) {
+      throw new Error('Chưa có kết nối WebRTC tới người này');
+    }
+    let dc = this.dataChannels.get(peerId);
+    if (dc && dc.readyState === 'open') {
+      return dc;
+    }
+
+    const fileChannelLabel = (window.P2PFileTransfer && window.P2PFileTransfer.FILE_CHANNEL_LABEL) || 'file-transfer';
+    if (!dc || dc.readyState === 'closed' || dc.readyState === 'closing') {
+      dc = pc.createDataChannel(fileChannelLabel, { ordered: true });
+      this._setupFileDataChannel(peerId, dc);
+      if (pc.signalingState === 'stable') {
+        await this._renegotiatePeer(pc, peerId);
+      } else {
+        pc._needsRenegotiation = true;
+      }
+    }
+
+    if (dc.readyState === 'open') return dc;
+
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const cleanup = () => {
+        if (timer) clearTimeout(timer);
+        if (typeof dc.removeEventListener === 'function') {
+          dc.removeEventListener('open', onOpen);
+          dc.removeEventListener('close', onClose);
+          dc.removeEventListener('error', onErr);
+        }
+      };
+      const onOpen = () => { cleanup(); resolve(dc); };
+      const onClose = () => { cleanup(); reject(new Error('Kênh P2P đã đóng trước khi sẵn sàng')); };
+      const onErr = () => { cleanup(); reject(new Error('Lỗi mở kênh P2P DataChannel')); };
+
+      if (typeof dc.addEventListener === 'function') {
+        dc.addEventListener('open', onOpen);
+        dc.addEventListener('close', onClose);
+        dc.addEventListener('error', onErr);
+      } else {
+        const prevOpen = dc.onopen;
+        dc.onopen = (ev) => {
+          if (typeof prevOpen === 'function') prevOpen(ev);
+          onOpen();
+        };
+      }
+
+      timer = setTimeout(() => {
+        cleanup();
+        const latest = this.dataChannels.get(peerId);
+        if (latest && latest.readyState === 'open') {
+          resolve(latest);
+        } else {
+          reject(new Error('Hết thời gian chờ kết nối kênh P2P DataChannel'));
+        }
+      }, timeoutMs);
+    });
+  }
+
+  async sendFileToPeer(peerId, file) {
+    const ft = window.P2PFileTransfer;
+    if (!ft) throw new Error('Thiếu module P2PFileTransfer');
+    if (!peerId || !file) throw new Error('Thiếu thông tin peer hoặc file');
+
+    const transferId = ft.generateTransferId();
+    const controller = new AbortController();
+    this.activeOutgoingTransfers.set(transferId, {
+      peerId,
+      fileName: file.name,
+      fileSize: file.size,
+      controller
+    });
+
+    this._emitFileTransferUpdate({
+      transferId,
+      direction: 'send',
+      peerId,
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: file.type || 'application/octet-stream',
+      transferredBytes: 0,
+      totalBytes: file.size,
+      percent: 0,
+      speedBps: 0,
+      status: 'sending'
+    });
+
+    try {
+      const dc = await this.ensureFileDataChannel(peerId);
+      await ft.sendFileOverDataChannel(dc, file, {
+        transferId,
+        signal: controller.signal,
+        onProgress: (p) => {
+          this._emitFileTransferUpdate({
+            transferId,
+            direction: 'send',
+            peerId,
+            fileName: file.name,
+            fileSize: file.size,
+            mimeType: file.type || 'application/octet-stream',
+            transferredBytes: p.sentBytes,
+            totalBytes: p.totalBytes,
+            percent: p.percent,
+            speedBps: p.speedBps,
+            status: 'sending'
+          });
+        }
+      });
+
+      this.activeOutgoingTransfers.delete(transferId);
+      this._emitFileTransferUpdate({
+        transferId,
+        direction: 'send',
+        peerId,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type || 'application/octet-stream',
+        transferredBytes: file.size,
+        totalBytes: file.size,
+        percent: 100,
+        speedBps: 0,
+        status: 'completed'
+      });
+      return transferId;
+    } catch (err) {
+      this.activeOutgoingTransfers.delete(transferId);
+      const isCancelled = controller.signal.aborted || (err && err.message === 'Transfer cancelled');
+      this._emitFileTransferUpdate({
+        transferId,
+        direction: 'send',
+        peerId,
+        fileName: file.name,
+        fileSize: file.size,
+        status: isCancelled ? 'cancelled' : 'error',
+        error: isCancelled ? 'Đã hủy gửi' : (err && err.message ? err.message : 'Gửi file thất bại')
+      });
+      throw err;
+    }
+  }
+
+  async sendFileToPeers(peerIds, file) {
+    const uniqueIds = Array.from(new Set((peerIds || []).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      throw new Error('Không có đồng nghiệp nào đang kết nối P2P');
+    }
+    return Promise.allSettled(uniqueIds.map((pid) => this.sendFileToPeer(pid, file)));
+  }
+
+  cancelFileTransfer(transferId) {
+    const outgoing = this.activeOutgoingTransfers.get(transferId);
+    if (outgoing) {
+      outgoing.controller.abort();
+      this.activeOutgoingTransfers.delete(transferId);
+      this._emitFileTransferUpdate({
+        transferId,
+        direction: 'send',
+        peerId: outgoing.peerId,
+        fileName: outgoing.fileName,
+        fileSize: outgoing.fileSize,
+        status: 'cancelled',
+        error: 'Đã hủy bởi người gửi'
+      });
+      return true;
+    }
+    const incoming = this.incomingReassemblers.get(transferId);
+    if (incoming) {
+      const dc = this.dataChannels.get(incoming.peerId);
+      if (dc && dc.readyState === 'open') {
+        try {
+          dc.send(JSON.stringify({ type: 'file-cancel', transferId, reason: 'Người nhận đã hủy' }));
+        } catch (_) {}
+      }
+      this.incomingReassemblers.delete(transferId);
+      this._emitFileTransferUpdate({
+        transferId,
+        direction: 'receive',
+        peerId: incoming.peerId,
+        fileName: incoming.reassembler.name,
+        fileSize: incoming.reassembler.size,
+        status: 'cancelled',
+        error: 'Đã hủy bởi người nhận'
+      });
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Xóa 1 peer và giải phóng tài nguyên
    */
   removePeer(peerId) {
     this._clearDisconnectTimer(peerId);
     this.pendingIceCandidates.delete(peerId);
+    this._abortTransfersForPeer(peerId, 'Người dùng đã rời kết nối');
+    if (this.dataChannels.has(peerId)) {
+      const dc = this.dataChannels.get(peerId);
+      try {
+        dc.onopen = null;
+        dc.onclose = null;
+        dc.onerror = null;
+        dc.onmessage = null;
+        dc.close();
+      } catch (_) {}
+      this.dataChannels.delete(peerId);
+    }
     if (this.peers.has(peerId)) {
       const pc = this.peers.get(peerId);
       pc.onconnectionstatechange = null;
       pc.onicecandidate = null;
       pc.ontrack = null;
+      pc.ondatachannel = null;
       pc.close();
       this.peers.delete(peerId);
     }
@@ -456,16 +986,22 @@ class WebRTCManager {
     if (typeof this.onStreamRemoved === 'function') {
       this.onStreamRemoved(peerId);
     }
+    this.evaluateTopology().catch(() => {});
   }
 
   /**
-   * Rời phòng họp: Đóng toàn bộ kết nối Mesh và giải phóng tài nguyên cục bộ
+   * Rời phòng họp: Đóng toàn bộ kết nối Mesh/SFU và giải phóng tài nguyên cục bộ
    */
   leaveMeetingRoom() {
     console.log('[WebRTC] Leaving meeting room, closing all P2P connections');
     Array.from(this.peers.keys()).forEach((peerId) => this.removePeer(peerId));
     this.pendingIceCandidates.clear();
     this.currentRoomId = null;
+    if (this.sfuManager && this.sfuManager.connected) {
+      this.sfuManager.disconnect().catch(() => {});
+    }
+    this.topologyMode = 'mesh';
+    this._emitTopologyChange();
 
     if (this.placeholderStream) {
       this.placeholderStream.getTracks().forEach((t) => {

@@ -14,8 +14,18 @@ const registerRoomHandlers = require('./handlers/roomHandler');
 const registerSignalHandlers = require('./handlers/signalHandler');
 const registerWhiteboardHandlers = require('./handlers/whiteboardHandler');
 const registerAuthRoutes = require('./handlers/authHandler');
+const { registerSfuRoutes } = require('./handlers/sfuHandler');
 const { createHttpRateLimiter } = require('./core/rateLimiter');
+const { setupRedisScaling } = require('./core/redisAdapter');
 const npcManager = require('./npcManager');
+
+let redisBridge = {
+  enabled: false,
+  connected: false,
+  instanceId: worldState.instanceId,
+  mode: 'memory-single-node',
+  close: async () => {}
+};
 
 const app = express();
 app.set('trust proxy', 1);
@@ -91,30 +101,17 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'online',
     project: 'Gather Space',
+    instanceId: worldState.instanceId,
+    redisConnected: Boolean(redisBridge && redisBridge.connected),
+    scalingMode: (redisBridge && redisBridge.mode) || 'memory-single-node',
+    dbDriver: db.driver || 'json',
     onlineCount: worldState.getOnlineCount(),
     timestamp: new Date().toISOString()
   });
 });
 
-// WebRTC ICE/STUN/TURN configuration endpoint
-app.get('/api/rtc-config', (_req, res) => {
-  const iceServers = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' }
-  ];
-  const turnUrls = String(process.env.TURN_URLS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (turnUrls.length > 0) {
-    const turnServer = { urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls };
-    if (process.env.TURN_USERNAME) turnServer.username = String(process.env.TURN_USERNAME);
-    if (process.env.TURN_CREDENTIAL) turnServer.credential = String(process.env.TURN_CREDENTIAL);
-    iceServers.push(turnServer);
-  }
-  res.json({ status: 'ok', iceServers });
-});
+// WebRTC ICE/STUN/TURN & SFU configuration routes
+registerSfuRoutes(app, { getSessionFromRequest: registerAuthRoutes.getSessionFromRequest });
 
 function requireAuthSession(req, res, next) {
   const authUser = registerAuthRoutes.getSessionFromRequest(req);
@@ -303,6 +300,13 @@ io.on('connection', (socket) => {
     console.log(`[Network] Connection upgraded to: ${transport.name} for ${socket.id}`);
   });
 
+  // Lightweight Ping/Pong acknowledgement for real-time client RTT measurement
+  socket.on('NET_PING', (payload, ack) => {
+    if (typeof ack !== 'function') return;
+    const clientSentAt = payload && Number.isFinite(payload.clientSentAt) ? payload.clientSentAt : null;
+    ack({ clientSentAt, serverTime: Date.now() });
+  });
+
   // 1. Quản lý sự kiện PLAYER_JOIN
   socket.on('PLAYER_JOIN', (userData = {}) => {
     const authUser = socket.data.authUser || null;
@@ -434,29 +438,49 @@ io.on('connection', (socket) => {
   });
 });
 
-// Initialize 30 ambient synchronized NPCs across campus (excluding Room #2)
+// Initialize ambient synchronized NPCs across campus (excluding Room #2)
 npcManager.init(io, worldState);
 
 // Start Server on 0.0.0.0 (All Network Interfaces for LAN Demo)
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => {
-  const interfaces = os.networkInterfaces();
-  const lanIps = [];
-  for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        lanIps.push(iface.address);
+(async () => {
+  redisBridge = await setupRedisScaling({ io, worldState });
+
+  server.listen(PORT, '0.0.0.0', () => {
+    const interfaces = os.networkInterfaces();
+    const lanIps = [];
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name]) {
+        if (iface.family === 'IPv4' && !iface.internal) {
+          lanIps.push(iface.address);
+        }
       }
     }
-  }
 
-  console.log('================================================================');
-  console.log(`🚀 QV Virtual Office Server is running:`);
-  console.log(`   - Localhost:    http://localhost:${PORT}`);
-  lanIps.forEach(ip => {
-    console.log(`   - Mạng LAN/Wi-Fi: http://${ip}:${PORT}`);
+    console.log('================================================================');
+    console.log(`🚀 QV Virtual Office Server is running (Instance: ${worldState.instanceId}):`);
+    console.log(`   - Localhost:    http://localhost:${PORT}`);
+    lanIps.forEach(ip => {
+      console.log(`   - Mạng LAN/Wi-Fi: http://${ip}:${PORT}`);
+    });
+    console.log(`🌐 Architecture: Hybrid (Client-Server Signaling & P2P WebRTC)`);
+    console.log(`⚡ Protocols: TCP (Socket.io) & UDP (WebRTC)`);
+    console.log(`🗄️  Persistence: ${db.driver.toUpperCase()} | Scaling: ${redisBridge.mode}`);
+    console.log('================================================================');
   });
-  console.log(`🌐 Architecture: Hybrid (Client-Server Signaling & P2P WebRTC)`);
-  console.log(`⚡ Protocols: TCP (Socket.io) & UDP (WebRTC)`);
-  console.log('================================================================');
-});
+})();
+
+function gracefulShutdown() {
+  Promise.resolve(redisBridge.close())
+    .catch(() => {})
+    .finally(() => {
+      if (db.sqliteStore && typeof db.sqliteStore.close === 'function') {
+        db.sqliteStore.close();
+      }
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1500).unref();
+    });
+}
+
+process.once('SIGTERM', gracefulShutdown);
+process.once('SIGINT', gracefulShutdown);

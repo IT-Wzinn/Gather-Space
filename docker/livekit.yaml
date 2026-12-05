@@ -1,0 +1,12 @@
+# LiveKit SFU Configuration for Gather Space (1-Up, N-Down Selective Forwarding)
+port: 7880
+log_level: info
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+
+keys:
+  devkey: gather_space_livekit_secret_change_me

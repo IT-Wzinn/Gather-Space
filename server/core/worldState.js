@@ -1,9 +1,37 @@
 // server/core/worldState.js
 // Quản lý Trạng thái Thế giới tập trung (World State) trong RAM
+// Hỗ trợ gắn instanceId và đồng bộ trạng thái liên node qua Redis Pub/Sub
+
+const crypto = require('node:crypto');
 
 class WorldState {
   constructor() {
     this.players = new Map(); // Key: socket.id -> Value: Player Object
+    this.instanceId = process.env.INSTANCE_ID
+      ? String(process.env.INSTANCE_ID).trim()
+      : `node_${process.pid}_${crypto.randomBytes(2).toString('hex')}`;
+    this.syncHandler = null;
+  }
+
+  setInstanceId(id) {
+    if (id && typeof id === 'string') {
+      this.instanceId = id.trim();
+    }
+  }
+
+  setSyncHandler(handler) {
+    this.syncHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  _emitSync(evt) {
+    if (!this.syncHandler || !evt) return;
+    try {
+      this.syncHandler({
+        ...evt,
+        instanceId: this.instanceId,
+        sentAt: Date.now()
+      });
+    } catch (_) {}
   }
 
   /**
@@ -27,6 +55,7 @@ class WorldState {
     const spawnPos = this.findAvailableSpawnPosition();
     const player = {
       id: socketId,
+      instanceId: this.instanceId,
       clientUid: typeof data.clientUid === 'string' ? data.clientUid.trim().slice(0, 48) : '',
       spaceId,
       roomPreset,
@@ -50,6 +79,9 @@ class WorldState {
       joinedAt: Date.now()
     };
     this.players.set(socketId, player);
+    if (!player.isNpc) {
+      this._emitSync({ type: 'upsert', player: { ...player } });
+    }
     return player;
   }
 
@@ -60,6 +92,9 @@ class WorldState {
     const player = this.players.get(socketId);
     if (player) {
       this.players.delete(socketId);
+      if (!player.isNpc && player.instanceId === this.instanceId) {
+        this._emitSync({ type: 'remove', playerId: socketId });
+      }
       return player;
     }
     return null;
@@ -87,7 +122,92 @@ class WorldState {
     if (movementData.seatId !== undefined) player.seatId = movementData.seatId;
     if (movementData.currentRoom !== undefined) player.currentRoom = movementData.currentRoom;
 
+    if (!player.isNpc && player.instanceId === this.instanceId) {
+      this._emitSync({
+        type: 'move',
+        playerId: socketId,
+        movement: {
+          x: player.x,
+          y: player.y,
+          direction: player.direction,
+          isMoving: player.isMoving,
+          isSitting: player.isSitting,
+          seatId: player.seatId,
+          currentRoom: player.currentRoom
+        }
+      });
+    }
+
     return player;
+  }
+
+  /**
+   * Áp dụng sự kiện đồng bộ từ một Server Instance khác qua Redis Pub/Sub
+   */
+  applyRemoteSyncEvent(evt) {
+    if (!evt || typeof evt !== 'object' || !evt.type) return { applied: false, pruned: [] };
+    if (evt.instanceId && evt.instanceId === this.instanceId) {
+      return { applied: false, pruned: [] };
+    }
+
+    if (evt.type === 'upsert' && evt.player && evt.player.id) {
+      this.players.set(evt.player.id, {
+        ...evt.player,
+        instanceId: evt.instanceId || evt.player.instanceId || 'remote'
+      });
+      return { applied: true, pruned: [] };
+    }
+
+    if (evt.type === 'move' && evt.playerId && evt.movement) {
+      const target = this.players.get(evt.playerId);
+      if (!target) return { applied: false, pruned: [] };
+      const m = evt.movement;
+      if (typeof m.x === 'number') target.x = m.x;
+      if (typeof m.y === 'number') target.y = m.y;
+      if (m.direction) target.direction = m.direction;
+      if (typeof m.isMoving === 'boolean') target.isMoving = m.isMoving;
+      if (typeof m.isSitting === 'boolean') target.isSitting = m.isSitting;
+      if (m.seatId !== undefined) target.seatId = m.seatId;
+      if (m.currentRoom !== undefined) target.currentRoom = m.currentRoom;
+      return { applied: true, pruned: [] };
+    }
+
+    if (evt.type === 'remove' && evt.playerId) {
+      const existing = this.players.get(evt.playerId);
+      if (existing && existing.instanceId !== this.instanceId) {
+        this.players.delete(evt.playerId);
+        return { applied: true, pruned: [existing] };
+      }
+      return { applied: false, pruned: [] };
+    }
+
+    if (evt.type === 'instance_down' && evt.instanceId) {
+      const pruned = this.pruneInstance(evt.instanceId);
+      return { applied: pruned.length > 0, pruned };
+    }
+
+    return { applied: false, pruned: [] };
+  }
+
+  /**
+   * Dọn toàn bộ player thuộc một node instance khác khi node đó tắt/mất kết nối
+   */
+  pruneInstance(remoteInstanceId) {
+    if (!remoteInstanceId || remoteInstanceId === this.instanceId) return [];
+    const removed = [];
+    for (const [id, player] of this.players.entries()) {
+      if (player && !player.isNpc && player.instanceId === remoteInstanceId) {
+        this.players.delete(id);
+        removed.push(player);
+      }
+    }
+    return removed;
+  }
+
+  getLocalHumanPlayers() {
+    return Array.from(this.players.values()).filter(
+      (p) => p && !p.isNpc && p.instanceId === this.instanceId
+    );
   }
 
   /**
@@ -123,6 +243,5 @@ class WorldState {
   }
 }
 
-// Singleton World State
-const worldState = new WorldState();
-module.exports = worldState;
+module.exports = new WorldState();
+module.exports.WorldState = WorldState;

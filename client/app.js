@@ -3,6 +3,9 @@ let socket = null;
 if (typeof io !== 'undefined') {
   socket = io();
   window.socket = socket;
+  if (window.networkMonitor) {
+    window.networkMonitor.attachSocket(socket);
+  }
 
   socket.on('connect', () => {
     console.log('[Network] Connected to server via Socket ID:', socket.id);
@@ -926,6 +929,9 @@ function showProximityVideoBar(peer, notifyPeer = true) {
 
   bar.classList.remove('hidden');
   updateCallDockActions(true);
+  if (typeof window.syncP2PTargetPeerOptions === 'function') {
+    window.syncP2PTargetPeerOptions();
+  }
 
   // Auto-collapse left office panel when entering call
   const officeSidebar = document.querySelector('.office-left-sidebar');
@@ -1001,6 +1007,9 @@ function removePeerFromGroupCall(peerId, notifyPeer = false) {
 
   window.activeProximityPeer = window.activeCallPeers.values().next().value || null;
   renderGroupCallVideoCards();
+  if (typeof window.syncP2PTargetPeerOptions === 'function') {
+    window.syncP2PTargetPeerOptions();
+  }
   updateSidebarConversationsUI();
   if (typeof window.syncChatMiniCallDock === 'function') window.syncChatMiniCallDock();
   if (typeof window.syncWhiteboardParticipantsUI === 'function') window.syncWhiteboardParticipantsUI();
@@ -1425,6 +1434,8 @@ document.addEventListener('DOMContentLoaded', () => {
   setupChatMessaging();
   setupCharacterSelection();
   setupWhiteboardButtons();
+  setupP2PFileTransferUI();
+  setupNetworkMonitorHUD();
   setupPeopleSearch();
   setupUserProfileCard();
   setupLeaveConversationModal();
@@ -1457,11 +1468,426 @@ function updateCallDockActions(inCall) {
   }
   const wbBtn = document.getElementById('dockWhiteboardBtn');
   const ssBtn = document.getElementById('dockScreenShareBtn');
-  [wbBtn, ssBtn].forEach(btn => {
+  const fileBtn = document.getElementById('dockFileShareBtn');
+  [wbBtn, ssBtn, fileBtn].forEach(btn => {
     if (!btn) return;
     btn.classList.toggle('hidden', !inCall);
     if (!inCall) btn.classList.remove('active');
   });
+
+  if (!inCall) {
+    const dropOverlay = document.getElementById('p2pDropOverlay');
+    if (dropOverlay) dropOverlay.classList.add('hidden');
+    if (typeof window.syncP2PTargetPeerOptions === 'function') {
+      window.syncP2PTargetPeerOptions();
+    }
+  }
+}
+
+function setupNetworkMonitorHUD() {
+  const monitor = window.networkMonitor;
+  const toggleBtn = document.getElementById('networkHudToggleBtn');
+  const closeBtn = document.getElementById('networkHudCloseBtn');
+  const hud = document.getElementById('networkMonitorHud');
+  const pillRtt = document.getElementById('networkHudPillRtt');
+
+  const transportBadge = document.getElementById('netHudTransportBadge');
+  const rttEl = document.getElementById('netHudRtt');
+  const moveHzEl = document.getElementById('netHudMoveHz');
+  const txRxEl = document.getElementById('netHudTxRx');
+  const iceBadge = document.getElementById('netHudIceBadge');
+  const bitrateEl = document.getElementById('netHudBitrate');
+  const jitterEl = document.getElementById('netHudJitter');
+  const lossEl = document.getElementById('netHudLoss');
+  const peersEl = document.getElementById('netHudPeers');
+  const topologyEl = document.getElementById('netHudTopology');
+  const icePolicyEl = document.getElementById('netHudIcePolicy');
+  const forceTurnBtn = document.getElementById('netHudForceTurnBtn');
+
+  if (!monitor || !toggleBtn || !hud) return;
+
+  if (window.webrtcManager) {
+    monitor.setWebRTCManager(window.webrtcManager);
+    window.webrtcManager.onTopologyChange = () => {
+      renderHudSnapshot(monitor.getSnapshot());
+    };
+  }
+  if (socket) {
+    monitor.attachSocket(socket);
+  }
+
+  function renderHudSnapshot(snap) {
+    const qualityClass = `quality-${snap.quality || 'idle'}`;
+    toggleBtn.classList.remove('quality-good', 'quality-fair', 'quality-poor', 'quality-idle');
+    toggleBtn.classList.add(qualityClass);
+
+    const rttText = Number.isFinite(snap.rttMs) ? `${snap.rttMs} ms` : '-- ms';
+    if (pillRtt) pillRtt.textContent = rttText;
+
+    if (!snap.hudOpen) return;
+
+    if (transportBadge) transportBadge.textContent = snap.transport || 'offline';
+    if (rttEl) rttEl.textContent = rttText;
+    if (moveHzEl) moveHzEl.textContent = `${snap.moveHz || 0} / 30 Hz`;
+    if (txRxEl) txRxEl.textContent = `${snap.txPerSec || 0} / ${snap.rxPerSec || 0} pkt/s`;
+
+    const rtc = snap.webrtc || {};
+    if (iceBadge) iceBadge.textContent = `ICE: ${rtc.iceType || 'none'}`;
+    if (bitrateEl) bitrateEl.textContent = `${rtc.outboundKbps || 0} / ${rtc.inboundKbps || 0} kbps`;
+    if (jitterEl) jitterEl.textContent = `${Number(rtc.jitterMs || 0).toFixed(1)} ms`;
+    if (lossEl) lossEl.textContent = `${rtc.packetLossPct || 0}% (${rtc.packetsLost || 0})`;
+    if (peersEl) peersEl.textContent = `${rtc.peerCount || 0} peer • ${rtc.openDataChannels || 0} open`;
+
+    const topo = snap.topology || {};
+    const threshold = topo.threshold || 4;
+    if (topologyEl) {
+      topologyEl.textContent = topo.mode === 'sfu'
+        ? 'SFU Mode (1-Up, N-Down)'
+        : `P2P Mesh (≤ ${threshold} peers)`;
+    }
+    const isRelay = topo.iceTransportPolicy === 'relay';
+    if (icePolicyEl) {
+      icePolicyEl.textContent = isRelay
+        ? (topo.turnConfigured ? 'TURN Relay Only' : 'Relay (No TURN)')
+        : (topo.turnConfigured ? 'All (STUN + TURN)' : 'All (Google STUN)');
+    }
+    if (forceTurnBtn) {
+      forceTurnBtn.classList.toggle('active', isRelay);
+      forceTurnBtn.textContent = isRelay ? 'Force TURN Relay: ON' : 'Force TURN Relay: OFF';
+    }
+  }
+
+  if (forceTurnBtn) {
+    forceTurnBtn.addEventListener('click', async () => {
+      if (!window.webrtcManager) return;
+      const status = window.webrtcManager.getTopologyStatus();
+      const nextPolicy = status.iceTransportPolicy === 'relay' ? 'all' : 'relay';
+      if (nextPolicy === 'relay' && !status.turnConfigured) {
+        showRoomBannerToast('⚠️ Chưa cấu hình TURN_URLS trong .env — chạy `docker compose up -d` để bật Coturn TURN.');
+      }
+      await window.webrtcManager.setIceTransportPolicy(nextPolicy);
+      renderHudSnapshot(monitor.getSnapshot());
+    });
+  }
+
+  monitor.onUpdate(renderHudSnapshot);
+  renderHudSnapshot(monitor.getSnapshot());
+
+  function setHudVisible(open) {
+    hud.classList.toggle('hidden', !open);
+    toggleBtn.classList.toggle('active', !!open);
+    toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    monitor.setHudOpen(open);
+    renderHudSnapshot(monitor.getSnapshot());
+  }
+
+  toggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = hud.classList.contains('hidden');
+    setHudVisible(willOpen);
+  });
+
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => setHudVisible(false));
+  }
+}
+
+function setupP2PFileTransferUI() {
+  const dockFileBtn = document.getElementById('dockFileShareBtn');
+  const tray = document.getElementById('p2pTransferTray');
+  const closeBtn = document.getElementById('p2pTrayCloseBtn');
+  const targetSelect = document.getElementById('p2pTargetPeerSelect');
+  const selectBtn = document.getElementById('p2pSelectFileBtn');
+  const fileInput = document.getElementById('p2pFileInput');
+  const listEl = document.getElementById('p2pTransferList');
+  const dropHint = document.getElementById('p2pTrayDropHint');
+  const dropOverlay = document.getElementById('p2pDropOverlay');
+  const mapContainer = document.getElementById('officeMapContainer');
+
+  if (!tray || !listEl) return;
+
+  const transferStates = new Map();
+
+  function resolvePeerDisplayName(peerId) {
+    if (!peerId) return 'Đồng nghiệp';
+    if (window.activeCallPeers && window.activeCallPeers.has(peerId)) {
+      const p = window.activeCallPeers.get(peerId);
+      if (p && p.name) return p.name;
+    }
+    if (typeof onlineRemotePlayers !== 'undefined' && onlineRemotePlayers && onlineRemotePlayers.has(peerId)) {
+      const rp = onlineRemotePlayers.get(peerId);
+      if (rp && rp.name) return rp.name;
+    }
+    return `Peer ${String(peerId).slice(0, 6)}`;
+  }
+
+  function syncTargetPeerOptions() {
+    if (!targetSelect) return;
+    const prevValue = targetSelect.value;
+    targetSelect.innerHTML = '';
+
+    const allOpt = document.createElement('option');
+    allOpt.value = '__ALL__';
+    const peers = window.activeCallPeers ? Array.from(window.activeCallPeers.values()) : [];
+    allOpt.textContent = peers.length > 1
+      ? `Tất cả trong cuộc gọi (${peers.length})`
+      : 'Tất cả người đang kết nối';
+    targetSelect.appendChild(allOpt);
+
+    peers.forEach((p) => {
+      if (!p || !p.id) return;
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name || resolvePeerDisplayName(p.id);
+      targetSelect.appendChild(opt);
+    });
+
+    if (prevValue && Array.from(targetSelect.options).some(o => o.value === prevValue)) {
+      targetSelect.value = prevValue;
+    } else if (peers.length === 1 && peers[0].id) {
+      targetSelect.value = peers[0].id;
+    } else {
+      targetSelect.value = '__ALL__';
+    }
+  }
+  window.syncP2PTargetPeerOptions = syncTargetPeerOptions;
+
+  function setTrayOpen(open) {
+    tray.classList.toggle('hidden', !open);
+    if (dockFileBtn) {
+      dockFileBtn.classList.toggle('active', !!open);
+    }
+    if (open) syncTargetPeerOptions();
+  }
+
+  function renderTransferCard(item) {
+    let card = listEl.querySelector(`[data-transfer-id="${item.transferId}"]`);
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'p2p-transfer-card';
+      card.dataset.transferId = item.transferId;
+
+      const top = document.createElement('div');
+      top.className = 'p2p-card-top';
+
+      const fileWrap = document.createElement('div');
+      fileWrap.className = 'p2p-card-file';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'p2p-card-name';
+      const metaEl = document.createElement('div');
+      metaEl.className = 'p2p-card-meta';
+
+      fileWrap.appendChild(nameEl);
+      fileWrap.appendChild(metaEl);
+
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'p2p-card-actions';
+
+      top.appendChild(fileWrap);
+      top.appendChild(actionsEl);
+
+      const track = document.createElement('div');
+      track.className = 'p2p-progress-track';
+      const fill = document.createElement('div');
+      fill.className = 'p2p-progress-fill';
+      track.appendChild(fill);
+
+      const statusRow = document.createElement('div');
+      statusRow.className = 'p2p-card-status';
+      const statusText = document.createElement('span');
+      statusText.className = 'p2p-status-label';
+      const pctText = document.createElement('span');
+      pctText.className = 'p2p-status-pct';
+      statusRow.appendChild(statusText);
+      statusRow.appendChild(pctText);
+
+      card.appendChild(top);
+      card.appendChild(track);
+      card.appendChild(statusRow);
+      listEl.prepend(card);
+    }
+
+    const ft = window.P2PFileTransfer;
+    const sizeText = ft ? ft.formatFileSize(item.fileSize) : `${item.fileSize || 0} B`;
+    const speedText = (ft && item.speedBps > 0) ? ` • ${ft.formatTransferSpeed(item.speedBps)}` : '';
+    const peerLabel = resolvePeerDisplayName(item.peerId);
+    const dirLabel = item.direction === 'receive' ? `Nhận từ ${peerLabel}` : `Gửi tới ${peerLabel}`;
+
+    card.querySelector('.p2p-card-name').textContent = item.fileName || 'file';
+    card.querySelector('.p2p-card-meta').textContent = `${dirLabel} • ${sizeText}`;
+
+    const fill = card.querySelector('.p2p-progress-fill');
+    const pct = Math.max(0, Math.min(100, Number(item.percent) || 0));
+    fill.style.width = `${pct}%`;
+    fill.className = `p2p-progress-fill ${item.status || ''}`.trim();
+
+    const statusRow = card.querySelector('.p2p-card-status');
+    statusRow.className = `p2p-card-status ${item.status || ''}`.trim();
+    const statusLabel = card.querySelector('.p2p-status-label');
+    const pctLabel = card.querySelector('.p2p-status-pct');
+    pctLabel.textContent = `${pct}%`;
+
+    if (item.status === 'sending') {
+      statusLabel.textContent = `Đang gửi trực tiếp P2P${speedText}`;
+    } else if (item.status === 'receiving') {
+      statusLabel.textContent = `Đang nhận trực tiếp P2P${speedText}`;
+    } else if (item.status === 'completed') {
+      statusLabel.textContent = item.direction === 'receive' ? 'Đã nhận xong (P2P)' : 'Đã gửi xong (P2P)';
+    } else if (item.status === 'cancelled') {
+      statusLabel.textContent = item.error || 'Đã hủy truyền';
+    } else if (item.status === 'error') {
+      statusLabel.textContent = item.error || 'Truyền file thất bại';
+    }
+
+    const actionsEl = card.querySelector('.p2p-card-actions');
+    actionsEl.innerHTML = '';
+
+    if (item.status === 'sending' || item.status === 'receiving') {
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'p2p-card-btn cancel';
+      cancelBtn.textContent = 'Hủy';
+      cancelBtn.addEventListener('click', () => {
+        if (window.webrtcManager) {
+          window.webrtcManager.cancelFileTransfer(item.transferId);
+        }
+      });
+      actionsEl.appendChild(cancelBtn);
+    } else {
+      if (item.direction === 'receive' && item.status === 'completed' && item.blobUrl) {
+        const dlLink = document.createElement('a');
+        dlLink.className = 'p2p-card-btn download';
+        dlLink.href = item.blobUrl;
+        dlLink.download = item.fileName || 'download';
+        dlLink.textContent = 'Tải xuống';
+        actionsEl.appendChild(dlLink);
+      }
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'p2p-card-btn dismiss';
+      dismissBtn.title = 'Xóa thẻ này';
+      dismissBtn.textContent = '✕';
+      dismissBtn.addEventListener('click', () => {
+        if (item.blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try { URL.revokeObjectURL(item.blobUrl); } catch (_) {}
+        }
+        transferStates.delete(item.transferId);
+        card.remove();
+      });
+      actionsEl.appendChild(dismissBtn);
+    }
+  }
+
+  async function handleFilesChosen(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    const activeIds = window.activeCallPeers ? Array.from(window.activeCallPeers.keys()).filter(Boolean) : [];
+    if (activeIds.length === 0) {
+      showRoomBannerToast('📡 Hãy đứng gần hoặc vào phòng họp với đồng nghiệp để gửi file P2P.');
+      return;
+    }
+
+    const selected = targetSelect ? targetSelect.value : '__ALL__';
+    const targetPeerIds = (selected && selected !== '__ALL__' && activeIds.includes(selected))
+      ? [selected]
+      : activeIds;
+
+    setTrayOpen(true);
+
+    for (const file of files) {
+      if (window.P2PFileTransfer && file.size > window.P2PFileTransfer.MAX_FILE_SIZE_BYTES) {
+        showRoomBannerToast(`⚠️ File "${file.name}" vượt quá giới hạn 100 MB.`);
+        continue;
+      }
+      try {
+        await window.webrtcManager.sendFileToPeers(targetPeerIds, file);
+      } catch (err) {
+        console.warn('[P2P File] Failed sending file:', err);
+      }
+    }
+  }
+
+  if (window.webrtcManager) {
+    window.webrtcManager.onFileTransferUpdate = (evt) => {
+      if (!evt || !evt.transferId) return;
+      const prev = transferStates.get(evt.transferId) || {};
+      const merged = { ...prev, ...evt };
+      transferStates.set(evt.transferId, merged);
+      setTrayOpen(true);
+      renderTransferCard(merged);
+    };
+  }
+
+  if (dockFileBtn) {
+    dockFileBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = tray.classList.contains('hidden');
+      setTrayOpen(willOpen);
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => setTrayOpen(false));
+  }
+
+  if (selectBtn && fileInput) {
+    selectBtn.addEventListener('click', () => {
+      fileInput.value = '';
+      fileInput.click();
+    });
+    fileInput.addEventListener('change', (e) => {
+      handleFilesChosen(e.target.files);
+      fileInput.value = '';
+    });
+  }
+
+  const hasDraggedFiles = (e) => {
+    const dt = e.dataTransfer;
+    if (!dt || !dt.types) return false;
+    return Array.from(dt.types).includes('Files');
+  };
+
+  if (mapContainer) {
+    let dragDepth = 0;
+
+    mapContainer.addEventListener('dragenter', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      if (!window.activeCallPeers || window.activeCallPeers.size === 0) return;
+      e.preventDefault();
+      dragDepth += 1;
+      if (dropOverlay) dropOverlay.classList.remove('hidden');
+      if (dropHint) dropHint.classList.add('drag-over');
+    });
+
+    mapContainer.addEventListener('dragover', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      if (!window.activeCallPeers || window.activeCallPeers.size === 0) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+
+    mapContainer.addEventListener('dragleave', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        if (dropOverlay) dropOverlay.classList.add('hidden');
+        if (dropHint) dropHint.classList.remove('drag-over');
+      }
+    });
+
+    mapContainer.addEventListener('drop', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      if (dropOverlay) dropOverlay.classList.add('hidden');
+      if (dropHint) dropHint.classList.remove('drag-over');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleFilesChosen(e.dataTransfer.files);
+      }
+    });
+  }
 }
 
 function getLocalClientUid() {

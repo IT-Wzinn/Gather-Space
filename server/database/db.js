@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const DB_FILE = path.join(__dirname, 'data.json');
+const DEFAULT_SQLITE_PATH = path.join(__dirname, 'gatherspace.db');
 
 // Cấu trúc dữ liệu khởi tạo
 const DEFAULT_SCHEMA = {
@@ -18,7 +19,34 @@ const DEFAULT_SCHEMA = {
 
 class Database {
   constructor() {
-    this.data = this.loadData();
+    this.driver = 'json';
+    this.sqlitePath = process.env.SQLITE_PATH
+      ? path.resolve(process.env.SQLITE_PATH)
+      : DEFAULT_SQLITE_PATH;
+    this.sqliteStore = null;
+
+    const requestedDriver = String(process.env.DB_DRIVER || 'sqlite').trim().toLowerCase();
+    if (requestedDriver !== 'json') {
+      try {
+        const SqliteStore = require('./sqliteStore');
+        this.sqliteStore = new SqliteStore(this.sqlitePath);
+        this.driver = 'sqlite';
+      } catch (err) {
+        console.warn('[Database] node:sqlite unavailable, falling back to JSON store:', err.message);
+        this.sqliteStore = null;
+        this.driver = 'json';
+      }
+    }
+
+    if (this.sqliteStore && !this.sqliteStore.isEmpty()) {
+      this.data = this.sqliteStore.loadAll();
+      this._writeQueue = Promise.resolve();
+    } else {
+      this.data = this.loadData();
+      if (this.sqliteStore) {
+        this.sqliteStore.syncFromData(this.data);
+      }
+    }
   }
 
   loadData() {
@@ -31,6 +59,9 @@ class Database {
         if (!parsed.rooms) parsed.rooms = JSON.parse(JSON.stringify(DEFAULT_SCHEMA.rooms));
         if (!parsed.chat_history) parsed.chat_history = [];
         if (!parsed.whiteboards) parsed.whiteboards = {};
+        if (this.sqliteStore) {
+          this.sqliteStore.syncFromData(parsed);
+        }
         return parsed;
       }
     } catch (err) {
@@ -48,12 +79,27 @@ class Database {
     // Ghi khởi tạo nếu chưa có file
     const initial = JSON.parse(JSON.stringify(DEFAULT_SCHEMA));
     this._writeQueue = Promise.resolve();
-    this.saveData(initial);
+    if (this.sqliteStore) {
+      this.sqliteStore.syncFromData(initial);
+    } else {
+      this.saveData(initial);
+    }
     return initial;
   }
 
   saveData(data = this.data) {
     if (!this._writeQueue) this._writeQueue = Promise.resolve();
+    if (this.sqliteStore) {
+      try {
+        this.sqliteStore.syncFromData(data);
+      } catch (err) {
+        console.error('[Database] Failed to persist to SQLite:', err);
+      }
+      if (this.driver === 'sqlite') {
+        return this._writeQueue;
+      }
+    }
+
     let serialized;
     try {
       serialized = JSON.stringify(data, null, 2);

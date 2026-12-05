@@ -1396,6 +1396,40 @@
           </div>
         </div>
 
+        <!-- P2P File Transfer Drag & Drop Overlay -->
+        <div id="p2pDropOverlay" class="p2p-drop-overlay hidden" aria-hidden="true">
+          <div class="p2p-drop-box">
+            <div class="p2p-drop-icon" aria-hidden="true">📁</div>
+            <div class="p2p-drop-title">Thả file vào đây để gửi trực tiếp</div>
+            <div class="p2p-direct-badge">P2P Direct (WebRTC DataChannel)</div>
+          </div>
+        </div>
+
+        <!-- P2P File Transfer Tray & Progress Cards -->
+        <section id="p2pTransferTray" class="p2p-transfer-tray hidden" aria-label="Truyền file P2P trực tiếp">
+          <div class="p2p-tray-header">
+            <div class="p2p-tray-title-group">
+              <span class="p2p-tray-title">Gửi file P2P</span>
+              <span class="p2p-direct-badge">P2P Direct (WebRTC DataChannel)</span>
+            </div>
+            <button type="button" id="p2pTrayCloseBtn" class="p2p-tray-close-btn" title="Thu gọn bảng truyền file" aria-label="Đóng">✕</button>
+          </div>
+
+          <div class="p2p-tray-controls">
+            <select id="p2pTargetPeerSelect" class="p2p-target-select" aria-label="Chọn người nhận P2P">
+              <option value="__ALL__">Tất cả người đang kết nối</option>
+            </select>
+            <button type="button" id="p2pSelectFileBtn" class="p2p-select-file-btn">Chọn file</button>
+            <input type="file" id="p2pFileInput" multiple hidden />
+          </div>
+
+          <div id="p2pTrayDropHint" class="p2p-tray-drophint">
+            Kéo-thả file vào đây hoặc vào khung cuộc gọi (truyền thẳng SCTP/UDP, không qua Server)
+          </div>
+
+          <div id="p2pTransferList" class="p2p-transfer-list"></div>
+        </section>
+
         <canvas id="officeMapCanvas" class="office-map-canvas"></canvas>
         <video id="officeWebcamStream" autoplay playsinline muted style="position: fixed; bottom: 0; right: 0; width: 160px; height: 120px; opacity: 0.001; pointer-events: none; z-index: -1;"></video>
       </div>
@@ -1404,6 +1438,86 @@
       <div class="widget-minimap" id="widgetMinimap" title="Minimap - Click để xem vị trí">
         <canvas id="minimapCanvas" width="110" height="80"></canvas>
       </div>
+
+      <!-- Network Monitor Toggle Pill (Bottom-Right) & Telemetry HUD (Above Minimap) -->
+      <button type="button" id="networkHudToggleBtn" class="network-hud-pill quality-idle" title="Bật/Tắt Network Monitor HUD" aria-expanded="false" aria-controls="networkMonitorHud">
+        <span class="net-pill-dot" aria-hidden="true"></span>
+        <span class="net-pill-label">Net HUD</span>
+        <span id="networkHudPillRtt" class="net-pill-rtt">-- ms</span>
+      </button>
+
+      <aside id="networkMonitorHud" class="network-monitor-hud hidden" aria-label="Network Monitor HUD">
+        <div class="net-hud-header">
+          <div class="net-hud-title-wrap">
+            <span class="net-hud-pulse" aria-hidden="true"></span>
+            <span class="net-hud-title">Network Monitor</span>
+          </div>
+          <button type="button" id="networkHudCloseBtn" class="net-hud-close" title="Đóng HUD" aria-label="Đóng Network Monitor">✕</button>
+        </div>
+
+        <div class="net-hud-section">
+          <div class="net-hud-sec-title">
+            <span>TCP / WebSocket (Socket.io)</span>
+            <span id="netHudTransportBadge" class="net-hud-badge">websocket</span>
+          </div>
+          <div class="net-hud-grid">
+            <div class="net-metric">
+              <span class="net-metric-label">Ping / RTT</span>
+              <span id="netHudRtt" class="net-metric-val">-- ms</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Move Rate</span>
+              <span id="netHudMoveHz" class="net-metric-val">0 / 30 Hz</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">TX / RX Rate</span>
+              <span id="netHudTxRx" class="net-metric-val">0 / 0 pkt/s</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Heartbeat</span>
+              <span id="netHudHeartbeat" class="net-metric-val">5s Keep-Alive</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="net-hud-section">
+          <div class="net-hud-sec-title">
+            <span>UDP / WebRTC (P2P / SFU)</span>
+            <span id="netHudIceBadge" class="net-hud-badge udp">ICE: none</span>
+          </div>
+          <div class="net-hud-grid">
+            <div class="net-metric">
+              <span class="net-metric-label">Bitrate Up / Down</span>
+              <span id="netHudBitrate" class="net-metric-val">0 / 0 kbps</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Jitter</span>
+              <span id="netHudJitter" class="net-metric-val">0.0 ms</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Packet Loss</span>
+              <span id="netHudLoss" class="net-metric-val">0% (0)</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Peers / DataCh</span>
+              <span id="netHudPeers" class="net-metric-val">0 peer • 0 open</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">Topology</span>
+              <span id="netHudTopology" class="net-metric-val">P2P Mesh</span>
+            </div>
+            <div class="net-metric">
+              <span class="net-metric-label">ICE Policy</span>
+              <span id="netHudIcePolicy" class="net-metric-val">All (STUN/TURN)</span>
+            </div>
+          </div>
+          <div class="net-hud-actions">
+            <button type="button" id="netHudForceTurnBtn" class="net-hud-action-btn" title="Ép WebRTC đi qua TURN Relay để demo vượt Symmetric NAT">
+              Force TURN Relay: OFF
+            </button>
+          </div>
+        </div>
+      </aside>
 
       <div class="widget-bottom-dock">
         <button type="button" class="dock-avatar-btn in-room" title="Tài khoản (Đang phát tín hiệu)" aria-label="Tài khoản của bạn">
@@ -1435,6 +1549,7 @@
         <button type="button" class="dock-icon-action" id="dockThoughtBtn" title="Chat trên đầu nhân vật" aria-label="Chat trên đầu nhân vật"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></button>
         <button type="button" class="dock-icon-action dock-call-only-action hidden" id="dockWhiteboardBtn" title="Bảng trắng" aria-label="Mở bảng trắng"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20l4-4 4 4"></path><path d="M7.5 11.5c1.5-2.5 3.5-2.5 5 0s3.5 1.5 4.5-1"></path></svg></button>
         <button type="button" class="dock-icon-action dock-call-only-action hidden" id="dockScreenShareBtn" title="Chia sẻ màn hình" aria-label="Chia sẻ màn hình"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line><polyline points="9 10 12 7 15 10"></polyline><line x1="12" y1="7" x2="12" y2="14"></line></svg></button>
+        <button type="button" class="dock-icon-action dock-call-only-action hidden" id="dockFileShareBtn" title="Gửi file P2P (WebRTC DataChannel)" aria-label="Gửi file P2P"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></button>
         <button type="button" class="dock-icon-action dock-exit-btn btn-leave-room" title="Rời phòng" aria-label="Rời phòng"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg></button>
       </div>
 
@@ -2591,6 +2706,9 @@
 
   <!-- Socket.io & WebRTC & Whiteboard Client -->
   <script src="/socket.io/socket.io.js"></script>
+  <script src="networkMonitor.js"></script>
+  <script src="p2pFileTransfer.js"></script>
+  <script src="sfuManager.js"></script>
   <script src="webrtcManager.js"></script>
   <script src="whiteboard.js"></script>
   <script src="seatingSystem.js"></script>

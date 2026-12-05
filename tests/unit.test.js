@@ -10,6 +10,14 @@ const db = require('../server/database/db');
 const registerWhiteboardHandlers = require('../server/handlers/whiteboardHandler');
 const registerAuthRoutes = require('../server/handlers/authHandler');
 const npcManager = require('../server/npcManager');
+const p2pFileTransfer = require('../client/p2pFileTransfer');
+const networkMonitorModule = require('../client/networkMonitor');
+const sfuHandler = require('../server/handlers/sfuHandler');
+const sfuManagerModule = require('../client/sfuManager');
+const { WorldState } = require('../server/core/worldState');
+const { bindWorldStatePubSub, setupRedisScaling } = require('../server/core/redisAdapter');
+const SqliteStore = require('../server/database/sqliteStore');
+const os = require('node:os');
 
 const DATA_FILE = path.join(__dirname, '..', 'server', 'database', 'data.json');
 
@@ -296,5 +304,350 @@ test('NpcManager: init resets NPCs without duplication and tick scopes to active
       npcManager.tickTimer = null;
     }
     worldState.players = prevPlayers;
+  }
+});
+
+test('P2PFileTransfer: metadata validation, binary chunk framing, reassembly, and backpressure flow', async () => {
+  const {
+    buildFileMeta,
+    encodeChunkFrame,
+    decodeChunkFrame,
+    P2PFileReassembler,
+    sendFileOverDataChannel,
+    BUFFERED_HIGH_WATER,
+    MAX_FILE_SIZE_BYTES
+  } = p2pFileTransfer;
+
+  // Reject oversized file
+  assert.throws(() => buildFileMeta('ft_big', { name: 'huge.bin', size: MAX_FILE_SIZE_BYTES + 1 }));
+
+  // Binary frame roundtrip + corrupt magic rejection
+  const sample = new Uint8Array([10, 20, 30, 40, 255]);
+  const frame = encodeChunkFrame('ft_abc', 7, sample);
+  const decoded = decodeChunkFrame(frame);
+  assert.equal(decoded.transferId, 'ft_abc');
+  assert.equal(decoded.chunkIndex, 7);
+  assert.deepEqual(Array.from(decoded.payload), [10, 20, 30, 40, 255]);
+  assert.throws(() => decodeChunkFrame(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])));
+
+  // Mock paired DataChannel with backpressure spike
+  const payloadBytes = new Uint8Array(40 * 1024);
+  for (let i = 0; i < payloadBytes.length; i++) payloadBytes[i] = (i * 31) & 0xff;
+
+  const mockFile = {
+    name: 'lecture-slides.pdf',
+    size: payloadBytes.length,
+    type: 'application/pdf',
+    slice(start, end) {
+      const sub = payloadBytes.slice(start, end);
+      return {
+        arrayBuffer: async () => sub.buffer.slice(sub.byteOffset, sub.byteOffset + sub.byteLength)
+      };
+    }
+  };
+
+  let reassembler = null;
+  let completedResult = null;
+  const senderListeners = new Map();
+  const mockDc = {
+    readyState: 'open',
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    addEventListener(ev, fn) {
+      if (!senderListeners.has(ev)) senderListeners.set(ev, new Set());
+      senderListeners.get(ev).add(fn);
+    },
+    removeEventListener(ev, fn) {
+      if (senderListeners.has(ev)) senderListeners.get(ev).delete(fn);
+    },
+    send(msg) {
+      if (typeof msg === 'string') {
+        const parsed = JSON.parse(msg);
+        if (parsed.type === 'file-meta') {
+          reassembler = new P2PFileReassembler(parsed);
+        } else if (parsed.type === 'file-complete') {
+          completedResult = reassembler.complete();
+        }
+        return;
+      }
+      // Simulate buffer fill on first chunk to exercise backpressure path
+      const dec = decodeChunkFrame(msg);
+      if (dec.chunkIndex === 0) {
+        this.bufferedAmount = BUFFERED_HIGH_WATER + 1024;
+        setTimeout(() => {
+          this.bufferedAmount = 0;
+          const set = senderListeners.get('bufferedamountlow');
+          if (set) set.forEach((fn) => fn());
+        }, 15);
+      }
+      reassembler.pushChunk(dec.chunkIndex, dec.payload);
+    }
+  };
+
+  const progressUpdates = [];
+  await sendFileOverDataChannel(mockDc, mockFile, {
+    transferId: 'ft_unit_1',
+    chunkSize: 16384,
+    onProgress: (p) => progressUpdates.push(p.percent)
+  });
+
+  assert.ok(progressUpdates.includes(100));
+  assert.ok(completedResult);
+  assert.equal(completedResult.name, 'lecture-slides.pdf');
+  assert.equal(completedResult.size, payloadBytes.length);
+  assert.deepEqual(Array.from(completedResult.data), Array.from(payloadBytes));
+
+  // Cancel mid-transfer sends file-cancel control message
+  const abortCtrl = new globalThis.AbortController();
+  let cancelMsg = null;
+  const cancelDc = {
+    readyState: 'open',
+    bufferedAmount: 0,
+    send(msg) {
+      if (typeof msg === 'string') {
+        const parsed = JSON.parse(msg);
+        if (parsed.type === 'file-cancel') cancelMsg = parsed;
+      } else {
+        abortCtrl.abort();
+      }
+    }
+  };
+  await assert.rejects(
+    () => sendFileOverDataChannel(cancelDc, mockFile, { transferId: 'ft_cancel_1', chunkSize: 16384, signal: abortCtrl.signal }),
+    /cancelled/i
+  );
+  assert.equal(cancelMsg && cancelMsg.type, 'file-cancel');
+  assert.equal(cancelMsg && cancelMsg.transferId, 'ft_cancel_1');
+});
+
+test('NetworkMonitor: sliding rate counter, RTT calculation, and WebRTC stats aggregation', () => {
+  const {
+    SlidingRateCounter,
+    computeRttMs,
+    classifyPingQuality,
+    aggregateWebRtcStats
+  } = networkMonitorModule;
+
+  // Sliding 1-second rate window prunes expired timestamps
+  const counter = new SlidingRateCounter(1000);
+  counter.record(1000);
+  counter.record(1500);
+  counter.record(1900);
+  assert.equal(counter.getRate(1950), 3);
+  assert.equal(counter.getRate(2200), 2); // 1000 pruned
+  assert.equal(counter.getRate(3500), 0);
+
+  // RTT & quality classification
+  assert.equal(computeRttMs(1000, 1024.6), 25);
+  assert.equal(classifyPingQuality(25), 'good');
+  assert.equal(classifyPingQuality(120), 'fair');
+  assert.equal(classifyPingQuality(250), 'poor');
+  assert.equal(classifyPingQuality(null), 'idle');
+
+  // WebRTC getStats() aggregation across two snapshots (2s delta)
+  const prev = new Map();
+  const report1 = [
+    { id: 'cp1', type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'lc1', currentRoundTripTime: 0.018 },
+    { id: 'lc1', type: 'local-candidate', candidateType: 'srflx' },
+    { id: 'in1', type: 'inbound-rtp', kind: 'video', bytesReceived: 10000, packetsReceived: 100, packetsLost: 1, jitter: 0.012 },
+    { id: 'out1', type: 'outbound-rtp', kind: 'video', bytesSent: 20000 }
+  ];
+  const firstAgg = aggregateWebRtcStats([{ peerId: 'p2', stats: report1, dataChannelState: 'open' }], prev, 1000);
+  assert.equal(firstAgg.peerCount, 1);
+  assert.equal(firstAgg.openDataChannels, 1);
+  assert.equal(firstAgg.iceType, 'srflx');
+  assert.equal(firstAgg.jitterMs, 12);
+  assert.equal(firstAgg.inboundKbps, 0);
+
+  const report2 = [
+    { id: 'cp1', type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'lc1', currentRoundTripTime: 0.022 },
+    { id: 'lc1', type: 'local-candidate', candidateType: 'srflx' },
+    { id: 'in1', type: 'inbound-rtp', kind: 'video', bytesReceived: 60000, packetsReceived: 198, packetsLost: 2, jitter: 0.015 },
+    { id: 'out1', type: 'outbound-rtp', kind: 'video', bytesSent: 120000 }
+  ];
+  // 2s elapsed: +50,000 B inbound = 200 kbps; +100,000 B outbound = 400 kbps
+  const secondAgg = aggregateWebRtcStats([{ peerId: 'p2', stats: report2, dataChannelState: 'open' }], prev, 3000);
+  assert.equal(secondAgg.inboundKbps, 200);
+  assert.equal(secondAgg.outboundKbps, 400);
+  assert.equal(secondAgg.jitterMs, 15);
+  assert.equal(secondAgg.packetsLost, 2);
+  assert.equal(secondAgg.packetLossPct, 1);
+  assert.equal(secondAgg.webrtcRttMs, 22);
+});
+
+test('SFU & TURN: Coturn HMAC-SHA1 credentials, LiveKit HS256 JWT signing, and Mesh<->SFU topology decision', () => {
+  const crypto = require('node:crypto');
+  const {
+    generateTurnCredentials,
+    buildRtcConfig,
+    createLiveKitAccessToken,
+    verifyHs256Jwt,
+    decideTopologyMode
+  } = sfuHandler;
+  const { decideClientTopology } = sfuManagerModule;
+
+  // 1. Ephemeral Coturn HMAC-SHA1 credentials
+  const creds = generateTurnCredentials({
+    secret: 'turn_secret_123',
+    username: 'Alice@1',
+    ttlSeconds: 600,
+    nowSeconds: 1700000000
+  });
+  assert.equal(creds.expiresAt, 1700000600);
+  assert.equal(creds.username, '1700000600:Alice1');
+  const expectedCred = crypto.createHmac('sha1', 'turn_secret_123').update('1700000600:Alice1').digest('base64');
+  assert.equal(creds.credential, expectedCred);
+
+  // 2. buildRtcConfig with TURN + SFU env
+  const rtcCfg = buildRtcConfig({
+    TURN_URLS: 'turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp',
+    TURN_SECRET: 'turn_secret_123',
+    ICE_TRANSPORT_POLICY: 'relay',
+    LIVEKIT_URL: 'ws://localhost:7880',
+    LIVEKIT_API_KEY: 'devkey',
+    LIVEKIT_API_SECRET: 'lk_secret_456',
+    SFU_PEER_THRESHOLD: '4'
+  }, 'bob');
+  assert.equal(rtcCfg.turnConfigured, true);
+  assert.equal(rtcCfg.iceTransportPolicy, 'relay');
+  assert.equal(rtcCfg.iceServers.length, 4);
+  assert.ok(Array.isArray(rtcCfg.iceServers[3].urls));
+  assert.ok(rtcCfg.iceServers[3].username.endsWith(':bob'));
+  assert.equal(rtcCfg.sfu.enabled, true);
+  assert.equal(rtcCfg.sfu.threshold, 4);
+
+  // 3. LiveKit HS256 JWT issuance & verification
+  const token = createLiveKitAccessToken({
+    apiKey: 'devkey',
+    apiSecret: 'lk_secret_456',
+    roomName: 'boardroom-1',
+    identity: 'sock_99',
+    name: 'Alice',
+    ttlSeconds: 300,
+    nowSeconds: 1700000000
+  });
+  const verified = verifyHs256Jwt(token, 'lk_secret_456', 1700000100);
+  assert.equal(verified.valid, true);
+  assert.equal(verified.payload.iss, 'devkey');
+  assert.equal(verified.payload.sub, 'sock_99');
+  assert.equal(verified.payload.video.room, 'boardroom-1');
+  assert.equal(verified.payload.video.roomJoin, true);
+
+  assert.equal(verifyHs256Jwt(token, 'wrong_secret', 1700000100).valid, false);
+  assert.equal(verifyHs256Jwt(token, 'lk_secret_456', 1700000500).reason, 'expired');
+
+  // 4. Adaptive Mesh <-> SFU switching on server & client
+  assert.equal(decideTopologyMode({ peerCount: 3, sfuEnabled: true, threshold: 4 }), 'mesh');
+  assert.equal(decideTopologyMode({ peerCount: 5, sfuEnabled: true, threshold: 4 }), 'sfu');
+  assert.equal(decideTopologyMode({ peerCount: 10, sfuEnabled: false, threshold: 4 }), 'mesh');
+  assert.equal(decideClientTopology({ peerCount: 2, sfuEnabled: true, threshold: 4, forceSfu: true }), 'sfu');
+  assert.equal(decideClientTopology({ peerCount: 6, sfuEnabled: false, threshold: 4 }), 'mesh');
+});
+
+test('RedisAdapter & WorldState: cross-instance Pub/Sub sync (upsert, move, remove, instance_down) and local fallback', async () => {
+  // 1. Local fallback when REDIS_URL is empty
+  const fallback = await setupRedisScaling({ redisUrl: '' });
+  assert.equal(fallback.enabled, false);
+  assert.equal(fallback.connected, false);
+  assert.equal(fallback.mode, 'memory-single-node');
+  await fallback.close();
+
+  // 2. Two WorldState nodes communicating over simulated Pub/Sub bus
+  const wsA = new WorldState();
+  wsA.setInstanceId('node-A');
+  const wsB = new WorldState();
+  wsB.setInstanceId('node-B');
+
+  const subscribers = new Set();
+  const busPublish = (msg) => {
+    subscribers.forEach((fn) => fn(msg));
+  };
+  const busSubscribe = (fn) => {
+    subscribers.add(fn);
+    return () => subscribers.delete(fn);
+  };
+
+  const emittedLeft = [];
+  const fakeIoB = {
+    to: (room) => ({
+      emit: (ev, data) => emittedLeft.push({ room, ev, data })
+    })
+  };
+
+  const unbindA = bindWorldStatePubSub(wsA, { publish: busPublish, onMessage: busSubscribe });
+  const unbindB = bindWorldStatePubSub(wsB, { publish: busPublish, onMessage: busSubscribe, io: fakeIoB });
+
+  try {
+    wsA.addPlayer('sock_a1', { name: 'Alice-NodeA', spaceId: 'sp-scale' });
+    wsB.addPlayer('sock_b1', { name: 'Bob-NodeB', spaceId: 'sp-scale' });
+
+    // Both nodes see each other's players
+    assert.equal(wsB.getPlayer('sock_a1').name, 'Alice-NodeA');
+    assert.equal(wsB.getPlayer('sock_a1').instanceId, 'node-A');
+    assert.equal(wsA.getPlayer('sock_b1').name, 'Bob-NodeB');
+
+    // Movement on node-A syncs to node-B
+    wsA.updatePlayerPosition('sock_a1', { x: 1234, y: 567, direction: 'right', isMoving: true });
+    assert.equal(wsB.getPlayer('sock_a1').x, 1234);
+    assert.equal(wsB.getPlayer('sock_a1').y, 567);
+    assert.equal(wsB.getPlayer('sock_a1').direction, 'right');
+
+    // Removal on node-A syncs to node-B
+    wsA.removePlayer('sock_a1');
+    assert.equal(wsB.getPlayer('sock_a1'), null);
+
+    // Instance crash/shutdown prunes only that remote node's players
+    wsA.addPlayer('sock_a2', { name: 'Carol-NodeA', spaceId: 'sp-scale' });
+    assert.ok(wsB.getPlayer('sock_a2'));
+    busPublish(JSON.stringify({ type: 'instance_down', instanceId: 'node-A' }));
+    assert.equal(wsB.getPlayer('sock_a2'), null);
+    assert.ok(wsB.getPlayer('sock_b1')); // Bob on node-B preserved
+    assert.ok(emittedLeft.some((e) => e.room === 'space_sp-scale' && e.ev === 'PLAYER_LEFT' && e.data.playerId === 'sock_a2'));
+  } finally {
+    unbindA();
+    unbindB();
+  }
+});
+
+test('SqliteStore: schema creation, ACID persistence across reopen, and JSON structure fidelity', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-sqlite-'));
+  const sqliteFile = path.join(tmpDir, 'test-gather.db');
+  try {
+    const store1 = new SqliteStore(sqliteFile);
+    assert.equal(store1.isEmpty(), true);
+
+    store1.syncFromData({
+      users: { alice: { name: 'Alice', characterId: 'char_2', lastSeen: 1700000000 } },
+      accounts: {
+        'local:alice': { id: 'loc_1', key: 'local:alice', provider: 'local', username: 'alice', name: 'Alice' }
+      },
+      rooms: {
+        'room-alpha': { id: 'room-alpha', slug: 'room-alpha', name: 'Room Alpha', privacy: 'public', preset: 'boardroom' }
+      },
+      chat_history: [
+        { id: 'm1', spaceId: 'room-alpha', senderName: 'Alice', text: 'Hello SQLite!', scope: 'everyone', timestamp: 1700000001 }
+      ],
+      whiteboards: {
+        'room-alpha:reception': {
+          pages: [{ id: 'p1', bgStyle: 'grid', items: [{ id: 'it1', kind: 'text', text: 'SQLite Note' }] }],
+          updatedAt: 1700000002
+        }
+      }
+    });
+    assert.equal(store1.isEmpty(), false);
+    store1.close();
+
+    // Reopen fresh instance from disk and verify full persistence
+    const store2 = new SqliteStore(sqliteFile);
+    const loaded = store2.loadAll();
+    assert.equal(loaded.users.alice.characterId, 'char_2');
+    assert.equal(loaded.accounts['local:alice'].username, 'alice');
+    assert.equal(loaded.rooms['room-alpha'].name, 'Room Alpha');
+    assert.equal(loaded.chat_history.length, 1);
+    assert.equal(loaded.chat_history[0].text, 'Hello SQLite!');
+    assert.equal(loaded.whiteboards['room-alpha:reception'].pages[0].items[0].text, 'SQLite Note');
+    store2.close();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

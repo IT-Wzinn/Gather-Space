@@ -6990,3 +6990,524 @@ html[data-boot-view]:not([data-boot-view="landing"]) #landingView {
 
 
 
+
+/* ============================================================================
+   P2P File Transfer (WebRTC DataChannel) Tray, Drag-Drop & Progress Cards
+   ============================================================================ */
+.p2p-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 95;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.p2p-drop-overlay.hidden {
+  display: none;
+}
+
+.p2p-drop-box {
+  padding: 28px 36px;
+  border-radius: 18px;
+  border: 2px dashed #38bdf8;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.p2p-drop-icon {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.p2p-drop-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.p2p-direct-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  white-space: nowrap;
+}
+
+.p2p-transfer-tray {
+  position: absolute;
+  right: 18px;
+  bottom: 84px;
+  width: 356px;
+  max-width: calc(100vw - 32px);
+  max-height: 410px;
+  z-index: 88;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(17, 24, 39, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.52);
+  backdrop-filter: blur(14px);
+  color: #f1f5f9;
+}
+
+.p2p-transfer-tray.hidden {
+  display: none;
+}
+
+.p2p-tray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.p2p-tray-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.p2p-tray-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.p2p-tray-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.p2p-tray-close-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.p2p-tray-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.p2p-target-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.p2p-select-file-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.p2p-select-file-btn:hover {
+  filter: brightness(1.08);
+}
+
+.p2p-tray-drophint {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(56, 189, 248, 0.42);
+  background: rgba(14, 165, 233, 0.08);
+  color: #bae6fd;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.p2p-tray-drophint.drag-over {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.2);
+}
+
+.p2p-transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 240px;
+  padding-right: 2px;
+}
+
+.p2p-transfer-card {
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.p2p-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.p2p-card-file {
+  min-width: 0;
+  flex: 1;
+}
+
+.p2p-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.p2p-card-meta {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.p2p-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.p2p-card-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: none;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.p2p-card-btn.download {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.p2p-card-btn.cancel {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.p2p-card-btn.dismiss {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  padding: 4px 7px;
+}
+
+.p2p-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  overflow: hidden;
+}
+
+.p2p-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #22c55e);
+  transition: width 0.12s linear;
+}
+
+.p2p-progress-fill.error,
+.p2p-progress-fill.cancelled {
+  background: #ef4444;
+}
+
+.p2p-card-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.p2p-card-status.completed {
+  color: #6ee7b7;
+}
+
+.p2p-card-status.error,
+.p2p-card-status.cancelled {
+  color: #fca5a5;
+}
+
+/* ============================================================================
+   Real-Time Network Monitor HUD (TCP/Socket.io + UDP/WebRTC)
+   ============================================================================ */
+.network-hud-pill {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(17, 24, 39, 0.9);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  z-index: 64;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.network-hud-pill:hover,
+.network-hud-pill.active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(15, 23, 42, 0.96);
+}
+
+.net-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.network-hud-pill.quality-good .net-pill-dot {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+}
+
+.network-hud-pill.quality-fair .net-pill-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
+}
+
+.network-hud-pill.quality-poor .net-pill-dot {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.75);
+}
+
+.net-pill-rtt {
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.network-hud-pill.quality-good .net-pill-rtt { color: #86efac; }
+.network-hud-pill.quality-fair .net-pill-rtt { color: #fcd34d; }
+.network-hud-pill.quality-poor .net-pill-rtt { color: #fca5a5; }
+
+.network-monitor-hud {
+  position: absolute;
+  left: 20px;
+  bottom: 112px;
+  width: 304px;
+  max-width: calc(100vw - 40px);
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+  z-index: 78;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.network-monitor-hud.hidden {
+  display: none;
+}
+
+.net-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.net-hud-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.net-hud-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+}
+
+.net-hud-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.net-hud-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.net-hud-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.net-hud-section {
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.net-hud-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #93c5fd;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.net-hud-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: lowercase;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+.net-hud-badge.udp {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.net-hud-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.net-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.net-metric-label {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.net-metric-val {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+#officeView.is-map-offline .network-hud-pill,
+#officeView.is-map-offline .network-monitor-hud {
+  display: none;
+}
+
+.net-hud-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.net-hud-action-btn {
+  width: 100%;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.net-hud-action-btn:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #ffffff;
+}
+
+.net-hud-action-btn.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}

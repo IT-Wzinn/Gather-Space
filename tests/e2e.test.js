@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const puppeteer = require('puppeteer-core');
@@ -21,12 +22,20 @@ function resolveBrowserPath() {
 
 async function main() {
   const originalData = fs.existsSync(DATA_FILE) ? fs.readFileSync(DATA_FILE, 'utf8') : null;
+  const tmpSqliteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-e2e-db-'));
+  const tmpSqlitePath = path.join(tmpSqliteDir, 'e2e.db');
   const port = 3465;
   const baseUrl = `http://localhost:${port}`;
 
   const serverProc = spawn('node', ['server/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(port) },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      INSTANCE_ID: 'e2e-node-1',
+      DB_DRIVER: 'sqlite',
+      SQLITE_PATH: tmpSqlitePath
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -64,7 +73,13 @@ async function main() {
       });
     });
 
-    // 1. Register local user on page1 to get gs_session cookie
+    // 1. Register local user on page1 to get gs_session cookie & verify /api/health metadata
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.instanceId, 'e2e-node-1');
+    assert.equal(healthJson.dbDriver, 'sqlite');
+    assert.equal(healthJson.redisConnected, false);
+
     await page1.goto(`${baseUrl}/create-room`, { waitUntil: 'networkidle2' });
     const regStatus = await page1.evaluate(async () => {
       const r = await fetch('/api/auth/register', {
@@ -253,8 +268,59 @@ async function main() {
     }, { timeout: 4000 });
     console.log('E2E PASS: Whiteboard real-time sync & non-destructive collaborative undo verified');
 
-    // 6. Leave room cleanly on page1
+    // 6. Real WebRTC DataChannel P2P File Transfer (page1 -> page2 without touching Socket.io)
     await page1.click('#whiteboardCloseBtn');
+    await page2.click('#whiteboardCloseBtn');
+
+    // Wait for WebRTC P2P file DataChannel between page1 and page2 to reach 'open'
+    await page1.waitForFunction(() => {
+      const wm = window.webrtcManager;
+      if (!wm || !wm.dataChannels) return false;
+      for (const dc of wm.dataChannels.values()) {
+        if (dc && dc.readyState === 'open') return true;
+      }
+      return false;
+    }, { timeout: 8000 });
+
+    await page1.evaluate(async () => {
+      const peerIds = Array.from(window.activeCallPeers.keys());
+      const content = 'Gather Space P2P DataChannel Payload Verification!';
+      const file = new window.File([content], 'p2p-demo.txt', { type: 'text/plain' });
+      await window.webrtcManager.sendFileToPeers(peerIds, file);
+    });
+
+    await page2.waitForFunction(() => {
+      const dl = document.querySelector('#p2pTransferList a.p2p-card-btn.download');
+      return dl && dl.getAttribute('download') === 'p2p-demo.txt' && dl.href.startsWith('blob:');
+    }, { timeout: 8000 });
+
+    const receivedText = await page2.evaluate(async () => {
+      const dl = document.querySelector('#p2pTransferList a.p2p-card-btn.download');
+      const res = await fetch(dl.href);
+      return res.text();
+    });
+    assert.equal(receivedText, 'Gather Space P2P DataChannel Payload Verification!');
+    console.log('E2E PASS: P2P WebRTC DataChannel file transfer verified end-to-end');
+
+    // 7. Toggle Network Monitor HUD on page1 and verify live TCP RTT, WebRTC stats, Topology & Force TURN toggle
+    await page1.click('#networkHudToggleBtn');
+    await page1.waitForFunction(() => {
+      const hud = document.getElementById('networkMonitorHud');
+      const rtt = document.getElementById('netHudRtt')?.textContent || '';
+      const peers = document.getElementById('netHudPeers')?.textContent || '';
+      const topo = document.getElementById('netHudTopology')?.textContent || '';
+      return hud && !hud.classList.contains('hidden') && /^\d+\s+ms$/.test(rtt.trim()) && peers.includes('1 peer') && topo.includes('P2P Mesh');
+    }, { timeout: 6000 });
+    await page1.click('#netHudForceTurnBtn');
+    const relayText = await page1.$eval('#netHudForceTurnBtn', (el) => el.textContent.trim());
+    assert.equal(relayText, 'Force TURN Relay: ON');
+    await page1.click('#netHudForceTurnBtn');
+    await page1.click('#networkHudCloseBtn');
+    const hudClosed = await page1.$eval('#networkMonitorHud', (el) => el.classList.contains('hidden'));
+    assert.equal(hudClosed, true);
+    console.log('E2E PASS: Network Monitor HUD live RTT, topology & TURN toggle verified');
+
+    // 8. Leave room cleanly on page1
     await page1.evaluate(() => window.leaveWorkspaceToRoomSelector());
     await page1.waitForFunction(() => {
       const cv = document.getElementById('createRoomView');
@@ -276,6 +342,7 @@ async function main() {
     if (originalData !== null) {
       fs.writeFileSync(DATA_FILE, originalData, 'utf8');
     }
+    fs.rmSync(tmpSqliteDir, { recursive: true, force: true });
   }
 }
 
