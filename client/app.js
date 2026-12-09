@@ -3579,7 +3579,11 @@ function updateOnlineRoster() {
           }
         };
 
-        if (window.activeProximityPeer && (window.activeProximityPeer.id !== p.id && window.activeProximityPeer.name !== pName)) {
+        const shouldConfirmLeave = window.mapEngineInstance && typeof window.mapEngineInstance.shouldConfirmLeaveBeforeMove === 'function'
+          ? window.mapEngineInstance.shouldConfirmLeaveBeforeMove(p.x, p.y, p)
+          : !!(window.activeProximityPeer && (window.activeProximityPeer.id !== p.id && window.activeProximityPeer.name !== pName));
+
+        if (shouldConfirmLeave) {
           showLeaveConversationModal(() => {
             hideProximityVideoBar();
             startGoto();

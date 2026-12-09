@@ -364,6 +364,42 @@ async function main() {
     }, { timeout: 5000 });
     console.log('E2E PASS: Wave hand badge on caller video card & auto-expanded DM card on receiver verified');
 
+    // 8.5 Go to seated user in Room #2 central fireplace group (cl_carpet_fireplace)
+    await page1.evaluate(() => {
+      const me = window.mapEngineInstance;
+      const seat = me.seatingSystem.seats.find((s) => s.id === 'cl_carpet_E_S');
+      me.sitOnSeat(seat);
+    });
+    await page2.bringToFront();
+    await page2.evaluate(() => {
+      const me = window.mapEngineInstance;
+      me.standUp(false);
+      me.player.x = 1952;
+      me.player.y = 2432;
+    });
+    await page2.waitForFunction(() => {
+      const me = window.mapEngineInstance;
+      const alice = Array.from(me.remotePlayers.values()).find((rp) => rp.name === 'Alice');
+      return alice && alice.isSitting && alice.seatId === 'cl_carpet_E_S';
+    }, { timeout: 5000 });
+    await page2.evaluate(() => {
+      const me = window.mapEngineInstance;
+      const alice = Array.from(me.remotePlayers.values()).find((rp) => rp.name === 'Alice');
+      window.openUserProfileCard(alice);
+    });
+    await page2.click('#profileCardGotoBtn');
+    await page2.waitForFunction(() => {
+      const me = window.mapEngineInstance;
+      return me.player.isSitting && me.seatingSystem.areSeatsInSameGroup(me.player.seatId, 'cl_carpet_E_S');
+    }, { timeout: 10000 });
+    const bobSeatedState = await page2.evaluate(() => ({
+      isSitting: window.mapEngineInstance.player.isSitting,
+      seatId: window.mapEngineInstance.player.seatId
+    }));
+    assert.equal(bobSeatedState.isSitting, true);
+    assert.notEqual(bobSeatedState.seatId, 'cl_carpet_E_S');
+    console.log('E2E PASS: Go to seated user in Room #2 central fireplace group seated Bob on:', bobSeatedState.seatId);
+
     // 9. Leave room cleanly on page1
     await page1.evaluate(() => window.leaveWorkspaceToRoomSelector());
     await page1.waitForFunction(() => {

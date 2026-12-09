@@ -742,14 +742,66 @@ class SeatingSystem {
     return !!(seatA && seatB && seatA.groupId && seatA.groupId === seatB.groupId);
   }
 
+  /**
+   * Resolves the seat object a player is currently sitting on (by seatId, with position fallback).
+   */
+  getPlayerSeat(player) {
+    if (!player || !player.isSitting) return null;
+    if (player.seatId) {
+      const byId = this.seats.find(s => s.id === player.seatId);
+      if (byId) return byId;
+    }
+    if (typeof player.x !== 'number' || typeof player.y !== 'number') return null;
+    let best = null;
+    let bestDist = 28;
+    for (let i = 0; i < this.seats.length; i++) {
+      const s = this.seats[i];
+      const d = Math.hypot(s.x - player.x, s.y - player.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
   isSeatOccupied(seatId, localPlayer, remotePlayers) {
     if (localPlayer && localPlayer.isSitting && localPlayer.seatId === seatId) return true;
     if (remotePlayers) {
+      let targetSeat = null;
       for (const rp of remotePlayers.values()) {
-        if (rp.isSitting && rp.seatId === seatId) return true;
+        if (!rp.isSitting) continue;
+        if (rp.seatId === seatId) return true;
+        if (!rp.seatId && typeof rp.x === 'number' && typeof rp.y === 'number') {
+          if (!targetSeat) targetSeat = this.seats.find(s => s.id === seatId);
+          if (targetSeat && Math.hypot(rp.x - targetSeat.x, rp.y - targetSeat.y) <= 18) return true;
+        }
       }
     }
     return false;
+  }
+
+  /**
+   * Finds the best unoccupied seat sharing the same seating group as targetSeat,
+   * prioritizing non-colliding seats closest to the approaching player's position.
+   */
+  findAvailableSeatInGroup(targetSeat, fromX, fromY, localPlayer = null, remotePlayers = null, isBlockedFn = null) {
+    if (!targetSeat || !targetSeat.groupId) return null;
+    const candidates = [];
+    for (let i = 0; i < this.seats.length; i++) {
+      const s = this.seats[i];
+      if (s.groupId !== targetSeat.groupId || s.id === targetSeat.id) continue;
+      if (this.isSeatOccupied(s.id, localPlayer, remotePlayers)) continue;
+      const blocked = typeof isBlockedFn === 'function' ? !!isBlockedFn(s.x, s.y) : false;
+      const dist = Math.hypot(s.x - fromX, s.y - fromY);
+      candidates.push({ seat: s, blocked, dist });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
+      return a.dist - b.dist;
+    });
+    return candidates[0].seat;
   }
 
   isPointOnSeatFurniture(worldX, worldY, seatId) {

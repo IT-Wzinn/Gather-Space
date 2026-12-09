@@ -651,3 +651,218 @@ test('SqliteStore: schema creation, ACID persistence across reopen, and JSON str
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Go to seated player: navigates to and sits on an available seat in the same group (Room #2 cl_carpet_fireplace)', () => {
+  const vm = require('node:vm');
+  const context = {
+    console,
+    Math,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    Uint8Array,
+    Int32Array,
+    performance: { now: () => Date.now() },
+    Image: class {},
+    Audio: class {
+      addEventListener() {}
+      play() { return Promise.resolve(); }
+      pause() {}
+    },
+    document: {
+      addEventListener: () => {},
+      getElementById: () => null,
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          imageSmoothingEnabled: false,
+          fillRect: () => {},
+          translate: () => {},
+          scale: () => {},
+          drawImage: () => {}
+        })
+      })
+    }
+  };
+  context.window = context;
+  context.global = context;
+
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'ambientProps.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'fenceColliders.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'seatingSystem.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'mapEngine.js'), 'utf8'), context);
+  const MapEngineClass = vm.runInContext('MapEngine', context);
+
+  const ss = new context.SeatingSystem();
+  const makeEngine = (startX = 1952, startY = 2432) => {
+    const me = Object.create(MapEngineClass.prototype);
+    me.mapWidth = 4288;
+    me.mapHeight = 3520;
+    me.viewWidth = 1280;
+    me.viewHeight = 720;
+    me.canvas = { width: 1280, height: 720 };
+    me.camera = { x: startX, y: startY, zoom: 1, minZoom: 0.5, maxZoom: 2.8 };
+    me.keys = {};
+    me.doors = [];
+    me.dustParticles = [];
+    me.spawnEffects = [];
+    me.collisionBoxes = [];
+    me.initCollisionBoxes();
+    ss.tables.forEach((tbl) => {
+      if (tbl.type === 'park_table_wood') {
+        me.collisionBoxes.push({ minX: tbl.x - 12, maxX: tbl.x + 12, minY: tbl.y - 11, maxY: tbl.y + 11 });
+      }
+    });
+    me.buildCollisionGrid();
+    me.seatingSystem = ss;
+    me.remotePlayers = new Map();
+    me.player = {
+      x: startX,
+      y: startY,
+      width: 32,
+      height: 52,
+      speed: 2.6,
+      normalSpeed: 2.6,
+      gotoSpeed: 11.5,
+      direction: 'up',
+      isMoving: false,
+      isSitting: false,
+      isOffline: false,
+      seatId: null,
+      frameIndex: 0,
+      animTimer: 0,
+      dustTimer: 0,
+      name: 'Tester'
+    };
+    me.pendingSeat = null;
+    me._navTargetSeatId = null;
+    me.navTargetPlayer = null;
+    me.navWaypoints = [];
+    me.navActiveAxis = null;
+    me.targetPos = null;
+    me.isAutoNavigatingToPlayer = false;
+    me.isFastMoving = false;
+    me.updateDoors = () => {};
+    me.updateDustParticles = () => {};
+    me.emitMovementDust = () => {};
+    me.updateNpcFootstepAudio = () => {};
+    me.evaluateGroupCalls = () => {};
+    me.clampCamera = () => {};
+    return me;
+  };
+
+  const runUntilArrival = (me, maxFrames = 600) => {
+    for (let i = 0; i < maxFrames; i++) {
+      me.update(16.6667);
+      if (!me.targetPos && !me.pendingSeat) break;
+    }
+  };
+
+  const hostSeat = ss.seats.find((s) => s.id === 'cl_carpet_E_S');
+  assert.ok(hostSeat, 'Host seat cl_carpet_E_S must exist in Room #2');
+  const hostPlayer = {
+    id: 'host_1',
+    name: 'Quốc Vinh',
+    x: hostSeat.x,
+    y: hostSeat.y,
+    isSitting: true,
+    seatId: hostSeat.id
+  };
+
+  // 1. Single player Go to seated host from Reception -> runs and sits in cl_carpet_fireplace
+  let barShownFor = null;
+  context.showProximityVideoBar = (p) => { barShownFor = p.id; };
+  context.activeCallPeers = new Map();
+
+  const me1 = makeEngine(1952, 2432);
+  me1.remotePlayers.set(hostPlayer.id, { ...hostPlayer });
+  assert.equal(me1.navigateToPlayer(hostPlayer), true);
+  assert.ok(me1.pendingSeat, 'Should pick a pending seat in cl_carpet_fireplace');
+  assert.equal(me1.pendingSeat.groupId, 'cl_carpet_fireplace');
+  assert.notEqual(me1.pendingSeat.id, hostSeat.id);
+
+  runUntilArrival(me1);
+  assert.equal(me1.player.isSitting, true);
+  assert.equal(ss.areSeatsInSameGroup(me1.player.seatId, hostSeat.id), true);
+  assert.notEqual(me1.player.seatId, hostSeat.id);
+  assert.equal(barShownFor, 'host_1');
+
+  // 2. Multiple teammates (fill remaining 4 seats in cl_carpet_fireplace, then 7th stands nearby)
+  const occupiedMap = new Map([[hostPlayer.id, { ...hostPlayer }]]);
+  occupiedMap.set('p1', { id: 'p1', name: 'P1', x: me1.player.x, y: me1.player.y, isSitting: true, seatId: me1.player.seatId });
+
+  for (let i = 2; i <= 5; i++) {
+    const meN = makeEngine(1952, 2432);
+    occupiedMap.forEach((v, k) => meN.remotePlayers.set(k, { ...v }));
+    assert.equal(meN.navigateToPlayer(hostPlayer), true);
+    runUntilArrival(meN);
+    assert.equal(meN.player.isSitting, true, `Teammate ${i} should sit in cl_carpet_fireplace`);
+    assert.equal(ss.areSeatsInSameGroup(meN.player.seatId, hostSeat.id), true);
+    assert.equal(occupiedMap.has(meN.player.seatId), false);
+    for (const rp of occupiedMap.values()) {
+      assert.notEqual(meN.player.seatId, rp.seatId, `Teammate ${i} must not share seat with ${rp.id}`);
+    }
+    occupiedMap.set(`p${i}`, { id: `p${i}`, name: `P${i}`, x: meN.player.x, y: meN.player.y, isSitting: true, seatId: meN.player.seatId });
+  }
+
+  // 7th player arrives when all 6 seats are occupied -> stands nearby without sitting
+  const meFull = makeEngine(1952, 2432);
+  occupiedMap.forEach((v, k) => meFull.remotePlayers.set(k, { ...v }));
+  assert.equal(meFull.navigateToPlayer(hostPlayer), true);
+  assert.equal(meFull.pendingSeat, null);
+  runUntilArrival(meFull);
+  assert.equal(meFull.player.isSitting, false);
+  assert.ok(Math.hypot(meFull.player.x - hostPlayer.x, meFull.player.y - hostPlayer.y) <= 100);
+
+  // 3. Dynamic reroute mid-run if another player takes our pendingSeat
+  const meReroute = makeEngine(1952, 2432);
+  meReroute.remotePlayers.set(hostPlayer.id, { ...hostPlayer });
+  assert.equal(meReroute.navigateToPlayer(hostPlayer), true);
+  const initialSeatId = meReroute.pendingSeat.id;
+  for (let step = 0; step < 20; step++) meReroute.update(16.6667);
+  assert.equal(meReroute.player.isSitting, false);
+  // Another peer takes initialSeatId mid-walk
+  const stolenSeat = ss.seats.find((s) => s.id === initialSeatId);
+  meReroute.remotePlayers.set('stealer', {
+    id: 'stealer',
+    name: 'Stealer',
+    x: stolenSeat.x,
+    y: stolenSeat.y,
+    isSitting: true,
+    seatId: initialSeatId
+  });
+  runUntilArrival(meReroute);
+  assert.equal(meReroute.player.isSitting, true);
+  assert.equal(ss.areSeatsInSameGroup(meReroute.player.seatId, hostSeat.id), true);
+  assert.notEqual(meReroute.player.seatId, initialSeatId);
+  assert.notEqual(meReroute.player.seatId, hostSeat.id);
+
+  // 4. Already seated in same group -> stays seated on current seat & opens proximity bar
+  barShownFor = null;
+  const alreadySeat = ss.seats.find((s) => s.id === 'cl_carpet_N_L');
+  const meAlready = makeEngine(alreadySeat.x, alreadySeat.y);
+  meAlready.player.isSitting = true;
+  meAlready.player.seatId = alreadySeat.id;
+  meAlready.remotePlayers.set(hostPlayer.id, { ...hostPlayer });
+  assert.equal(meAlready.navigateToPlayer(hostPlayer), true);
+  assert.equal(meAlready.player.isSitting, true);
+  assert.equal(meAlready.player.seatId, alreadySeat.id);
+  assert.equal(barShownFor, 'host_1');
+
+  // 5. Target NOT sitting -> walks to standing position near target, does not sit
+  const standingHost = { id: 'host_2', name: 'StandingHost', x: 1900, y: 1500, isSitting: false, seatId: null };
+  const meStand = makeEngine(1952, 2432);
+  meStand.remotePlayers.set(standingHost.id, standingHost);
+  assert.equal(meStand.navigateToPlayer(standingHost), true);
+  assert.equal(meStand.pendingSeat, null);
+  runUntilArrival(meStand);
+  assert.equal(meStand.player.isSitting, false);
+  assert.ok(Math.hypot(meStand.player.x - standingHost.x, meStand.player.y - standingHost.y) <= 90);
+});

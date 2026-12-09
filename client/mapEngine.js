@@ -122,6 +122,7 @@ class MapEngine {
       name: 'Lữ Quốc Vinh'
     };
     this.pendingSeat = null;
+    this._navTargetSeatId = null;
     this.isAutoNavigatingToPlayer = false;
     this.isFastMoving = false;
     this.lastFastNavTimestamp = 0;
@@ -331,6 +332,7 @@ class MapEngine {
     this.player.isSitting = false;
     this.player.seatId = null;
     this.pendingSeat = null;
+    this._navTargetSeatId = null;
     this.targetPos = null;
     this.navWaypoints = [];
     this.navActiveAxis = null;
@@ -1947,6 +1949,10 @@ class MapEngine {
     this.navWaypoints = this.buildOrthogonalPath(this.player.x, this.player.y, clampedX, clampedY);
     this.navActiveAxis = null;
     if (!this.navWaypoints || this.navWaypoints.length === 0) {
+      if (this.pendingSeat && Math.hypot(this.pendingSeat.x - this.player.x, this.pendingSeat.y - this.player.y) <= 24) {
+        this._finishNavigation();
+        return;
+      }
       this.targetPos = null;
       this.isAutoNavigatingToPlayer = false;
       this.isFastMoving = false;
@@ -1974,15 +1980,68 @@ class MapEngine {
       }
       return false;
     }
-    if (this.player.isSitting) this.standUp(false);
-    this.pendingSeat = null;
+
+    const targetSeat = (livePlayer.isSitting && this.seatingSystem && typeof this.seatingSystem.getPlayerSeat === 'function')
+      ? this.seatingSystem.getPlayerSeat(livePlayer)
+      : null;
+
     window.dismissedProximityPeerId = null;
     if (window.dismissedProximityPeerIds && livePlayer.id) {
       window.dismissedProximityPeerIds.delete(livePlayer.id);
     }
     this.lastFastNavTimestamp = Date.now();
     this.setSelectedPlayer(livePlayer);
+
+    // If local player is already seated in the same seating area, stay seated and connect/focus the call
+    if (
+      targetSeat
+      && this.player.isSitting
+      && this.seatingSystem
+      && this.seatingSystem.areSeatsInSameGroup(this.player.seatId, targetSeat.id)
+    ) {
+      this.targetPos = null;
+      this.navWaypoints = [];
+      this.navActiveAxis = null;
+      this.pendingSeat = null;
+      this._navTargetSeatId = null;
+      this.navTargetPlayer = null;
+      this.isAutoNavigatingToPlayer = false;
+      this.isFastMoving = false;
+      this.player.speed = this.player.normalSpeed;
+      if (typeof window.showProximityVideoBar === 'function') {
+        window.showProximityVideoBar(livePlayer);
+      }
+      return true;
+    }
+
+    if (this.player.isSitting) this.standUp(false);
+    this.pendingSeat = null;
+    this._navTargetSeatId = null;
     this.navTargetPlayer = livePlayer;
+
+    // If target player is sitting, navigate to an open seat in the same seating area (e.g. Room #2 central fireplace group)
+    if (targetSeat && this.seatingSystem && typeof this.seatingSystem.findAvailableSeatInGroup === 'function') {
+      const groupSeat = this.seatingSystem.findAvailableSeatInGroup(
+        targetSeat,
+        this.player.x,
+        this.player.y,
+        null,
+        this.remotePlayers,
+        (sx, sy) => this.checkCollision(sx, sy)
+      );
+      if (groupSeat) {
+        this._navTargetSeatId = targetSeat.id;
+        const distToSeat = Math.hypot(this.player.x - groupSeat.x, this.player.y - groupSeat.y);
+        if (distToSeat <= 24) {
+          this._completePendingSeatArrival(groupSeat, livePlayer);
+          return true;
+        }
+        this.pendingSeat = groupSeat;
+        this.setTargetDestination(groupSeat.x, groupSeat.y, true, true);
+        return true;
+      }
+    }
+
     const pos = this.getStandingPositionNear(livePlayer.x, livePlayer.y);
     const distToDest = Math.hypot(this.player.x - pos.x, this.player.y - pos.y);
     if (distToDest <= 4) {
@@ -2121,6 +2180,7 @@ class MapEngine {
     this.navActiveAxis = null;
     this.navTargetPlayer = null;
     this.pendingSeat = null;
+    this._navTargetSeatId = null;
     this.isAutoNavigatingToPlayer = false;
     this.isFastMoving = false;
     this.lastGroundClickTime = 0;
@@ -2223,6 +2283,96 @@ class MapEngine {
     return movedAny;
   }
 
+  /**
+   * Completes arrival at a pending seat, rerouting to another seat in the group
+   * if the seat became occupied while navigating to a seated target player.
+   */
+  _completePendingSeatArrival(seat, targetPlayer = null) {
+    if (!seat) return;
+    if (this.seatingSystem && this.seatingSystem.isSeatOccupied(seat.id, null, this.remotePlayers)) {
+      if (targetPlayer && this._rerouteGotoWhileMoving(targetPlayer, true)) {
+        return;
+      }
+    }
+    this.sitOnSeat(seat);
+    if (targetPlayer && typeof window.showProximityVideoBar === 'function') {
+      const liveTarget = (targetPlayer.id && this.remotePlayers && this.remotePlayers.get(targetPlayer.id)) || targetPlayer;
+      const dist = Math.hypot(this.player.x - liveTarget.x, this.player.y - liveTarget.y);
+      const sameGroup = !!(
+        this.player.isSitting && liveTarget.isSitting && this.seatingSystem
+        && this.seatingSystem.areSeatsInSameGroup(this.player.seatId, liveTarget.seatId)
+      );
+      const alreadyInCall = !!(window.activeCallPeers && liveTarget.id && window.activeCallPeers.has(liveTarget.id));
+      if (!alreadyInCall && (sameGroup || dist <= 225) && (typeof window.isPeerAllowedInCall !== 'function' || window.isPeerAllowedInCall(liveTarget))) {
+        window.showProximityVideoBar(liveTarget);
+      }
+    }
+  }
+
+  /**
+   * Adapts an in-progress "Go to" seated navigation if the pending seat becomes
+   * occupied or the target player switches groups / walks away.
+   */
+  _rerouteGotoWhileMoving(targetPlayer, forceSeatCheck = false) {
+    if (!this.pendingSeat || !this.seatingSystem) return false;
+    const liveTarget = (targetPlayer && targetPlayer.id && this.remotePlayers && this.remotePlayers.get(targetPlayer.id)) || targetPlayer;
+    if (!liveTarget) return false;
+
+    const pendingOccupied = this.seatingSystem.isSeatOccupied(this.pendingSeat.id, null, this.remotePlayers);
+    const targetSwitchedSeat = !!(liveTarget.isSitting && liveTarget.seatId && liveTarget.seatId !== this._navTargetSeatId);
+    const targetLeftArea = !liveTarget.isSitting && Math.hypot(liveTarget.x - this.pendingSeat.x, liveTarget.y - this.pendingSeat.y) > 180;
+
+    if (!forceSeatCheck && !pendingOccupied && !targetSwitchedSeat && !targetLeftArea) {
+      return false;
+    }
+
+    if (targetLeftArea) {
+      this.pendingSeat = null;
+      this._navTargetSeatId = null;
+      this.navTargetPlayer = liveTarget;
+      const pos = this.getStandingPositionNear(liveTarget.x, liveTarget.y);
+      this.setTargetDestination(pos.x, pos.y, true, true);
+      return true;
+    }
+
+    const activeTargetSeat = liveTarget.isSitting
+      ? (this.seatingSystem.getPlayerSeat(liveTarget) || { id: this._navTargetSeatId || '__none__', groupId: this.pendingSeat.groupId })
+      : { id: this._navTargetSeatId || '__none__', groupId: this.pendingSeat.groupId };
+
+    if (!forceSeatCheck && targetSwitchedSeat && activeTargetSeat.groupId === this.pendingSeat.groupId && !pendingOccupied) {
+      this._navTargetSeatId = activeTargetSeat.id;
+      return false;
+    }
+
+    const nextSeat = this.seatingSystem.findAvailableSeatInGroup(
+      activeTargetSeat,
+      this.player.x,
+      this.player.y,
+      null,
+      this.remotePlayers,
+      (sx, sy) => this.checkCollision(sx, sy)
+    );
+    if (nextSeat) {
+      this._navTargetSeatId = activeTargetSeat.id;
+      this.navTargetPlayer = liveTarget;
+      const dist = Math.hypot(nextSeat.x - this.player.x, nextSeat.y - this.player.y);
+      if (dist <= 24) {
+        this._completePendingSeatArrival(nextSeat, liveTarget);
+        return true;
+      }
+      this.pendingSeat = nextSeat;
+      this.setTargetDestination(nextSeat.x, nextSeat.y, true, true);
+      return true;
+    }
+
+    this.pendingSeat = null;
+    this._navTargetSeatId = null;
+    this.navTargetPlayer = liveTarget;
+    const pos = this.getStandingPositionNear(liveTarget.x, liveTarget.y);
+    this.setTargetDestination(pos.x, pos.y, true, true);
+    return true;
+  }
+
   /** Resets pathfinding state once the final destination waypoint is reached. */
   _finishNavigation() {
     this.targetPos = null;
@@ -2231,14 +2381,16 @@ class MapEngine {
     this.isAutoNavigatingToPlayer = false;
     this.isFastMoving = false;
     this.player.speed = this.player.normalSpeed;
-    if (this.navTargetPlayer) {
-      const target = this.navTargetPlayer;
-      this.navTargetPlayer = null;
+    const target = this.navTargetPlayer;
+    const seat = this.pendingSeat;
+    this.navTargetPlayer = null;
+    this._navTargetSeatId = null;
+    if (seat) {
+      this._completePendingSeatArrival(seat, target);
+    } else if (target) {
       if (typeof window.showProximityVideoBar === 'function') {
         window.showProximityVideoBar(target);
       }
-    } else if (this.pendingSeat) {
-      this.sitOnSeat(this.pendingSeat);
     }
   }
 
@@ -2443,13 +2595,17 @@ class MapEngine {
               this.navActiveAxis = null;
             } else {
               this._reroutedCurrentTarget = false;
-              this.targetPos = null;
-              this.navWaypoints = [];
-              this.navActiveAxis = null;
-              this.player.isMoving = false;
-              this.isAutoNavigatingToPlayer = false;
-              this.isFastMoving = false;
-              this.player.speed = this.player.normalSpeed;
+              if (this.pendingSeat && Math.hypot(this.pendingSeat.x - this.player.x, this.pendingSeat.y - this.player.y) <= 54) {
+                this._finishNavigation();
+              } else {
+                this.targetPos = null;
+                this.navWaypoints = [];
+                this.navActiveAxis = null;
+                this.player.isMoving = false;
+                this.isAutoNavigatingToPlayer = false;
+                this.isFastMoving = false;
+                this.player.speed = this.player.normalSpeed;
+              }
             }
           } else {
             this.player.isMoving = true;
@@ -2566,11 +2722,15 @@ class MapEngine {
     // Update Automatic Sliding Doors (Proximity sensor & sliding animation)
     this.updateDoors(dt);
 
-    // Check if local player arrived close enough to pending clicked seat
+    // Check if local player arrived close enough to pending seat (or needs reroute if occupied)
     if (this.pendingSeat && !this.player.isSitting) {
-      const distSeat = Math.hypot(this.pendingSeat.x - this.player.x, this.pendingSeat.y - this.player.y);
-      if (distSeat <= 24) {
-        this.sitOnSeat(this.pendingSeat);
+      if (this.navTargetPlayer && this._rerouteGotoWhileMoving(this.navTargetPlayer, false)) {
+        // Rerouted to an updated seat or standing target
+      } else if (this.pendingSeat && !this.player.isSitting) {
+        const distSeat = Math.hypot(this.pendingSeat.x - this.player.x, this.pendingSeat.y - this.player.y);
+        if (distSeat <= 24) {
+          this._completePendingSeatArrival(this.pendingSeat, this.navTargetPlayer);
+        }
       }
     }
 
