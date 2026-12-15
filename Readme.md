@@ -10,7 +10,7 @@
 [![Three.js](https://img.shields.io/badge/Three.js-0.187-000000?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![LiveKit](https://img.shields.io/badge/LiveKit-SFU-7C3AED?style=flat-square)](https://livekit.io/)
 
-[Demo](#-demo) · [Features](#-features) · [Architecture](#-architecture) · [Getting Started](#-getting-started) · [Tech Stack](#-tech-stack)
+[Demo](#-demo) · [Features](#-features) · [Architecture](#-architecture) · [Getting Started](#-getting-started) · [Configuration](#-configuration)
 
 <br />
 
@@ -149,3 +149,57 @@ npm start
 | **Backend** | Node.js, Express `4.19`, Socket.io `4.7.5` |
 | **Data & Scaling** | SQLite (`node:sqlite`) / JSON, Redis (`@socket.io/redis-adapter`) |
 | **Media Infrastructure** | Google STUN, Coturn (`TURN`), LiveKit (`SFU`) |
+
+---
+
+## 🎮 Controls
+
+| Input | Action |
+| :--- | :--- |
+| `W A S D` / `Arrow Keys` | Move avatar across the campus |
+| `E` | Sit on or stand up from the nearest seat |
+| `Click` / `Drag` | Pan camera or click-to-move on the map |
+| `Ctrl + K` / `Ctrl + F` | Search active people and rooms |
+| `Esc` | Close open modals or menus |
+
+---
+
+## ⚙️ Configuration
+
+All environment variables are optional for local single-node usage (see [`.env.example`](.env.example)):
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `3000` | HTTP & WebSocket server port |
+| `DB_DRIVER` | `sqlite` | Persistence driver (`sqlite` or `json`) |
+| `REDIS_URL` | — | Enables multi-instance Socket.io & `WorldState` sync |
+| `TURN_URLS` / `TURN_SECRET` | — | Coturn relay configuration for strict NATs |
+| `LIVEKIT_URL` / `SFU_PEER_THRESHOLD` | `4` | Switches calls from P2P Mesh to LiveKit SFU above threshold |
+| `GOOGLE_CLIENT_ID` / `SESSION_SECRET` | — | Enables Google OAuth 2.0 sign-in and signed sessions |
+
+> Health & runtime status (active users, DB driver, Redis scaling mode) are exposed at `GET /api/health`.
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome:
+
+1. Fork the repository and create a feature branch (`git checkout -b feat/your-feature`).
+2. Verify code style and tests before opening a PR:
+   ```bash
+   npm run lint && npm test
+   ```
+3. Open a pull request describing the change.
+
+## 📄 License
+
+Distributed under the [ISC License](package.json).
+
+---
+
+<div align="center">
+
+[↑ Back to top](#-gather-space)
+
+</div>
